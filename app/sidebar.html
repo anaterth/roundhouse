@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<!-- Only this folder's own script and styles may run: no remote content, no inline script. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'">
+<style>
+  /* Every colour comes from one of these variables. The app fills them in
+     from the colour theme chosen in VS Code (see readTheme in main.js), so the
+     project list always matches the editor next to it. The values here are
+     only what shows for a moment before the first theme has been read. */
+  :root {
+    --bg: #1e1e1e;        /* background           <- VS Code side bar background */
+    --fg: #cccccc;        /* main text            <- side bar text */
+    --muted: #9d9d9d;     /* secondary text       <- description text */
+    --border: #3c3c3c;    /* entry outlines       <- side bar / panel border */
+    --hover: #2a2d2e;     /* entry under mouse    <- list hover */
+    --selected: #37373d;  /* the project on screen <- list selection (unfocused) */
+    --accent: #0078d4;    /* selected outline, RC badge, drop line <- focus border */
+    --danger: #f14c4c;    /* remove button under mouse <- error colour */
+  }
+  body { margin: 0; padding: 8px; background: var(--bg); color: var(--fg); font: 13px "Segoe UI", sans-serif; user-select: none; }
+  h1 { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; margin: 4px 4px 8px; color: var(--muted); }
+
+  /* One entry per project: three lines that all start at the same left edge.
+       line 1  name ............ RC  branch*
+       line 2  state ........... elapsed
+       line 3  model · ctx N% · $cost                                        */
+  .project { padding: 8px 10px; margin-bottom: 6px; border: 1px solid var(--border); border-radius: 4px; cursor: pointer; }
+  .project:hover { background: var(--hover); }
+  .project.active { background: var(--selected); border-color: var(--accent); }
+  /* Reordering by drag: the dragged entry fades, and a bright edge on another
+     entry shows whether it will land above or below it. */
+  .project.dragging { opacity: .4; }
+  .project.drop-before { box-shadow: 0 -3px 0 var(--accent); }
+  .project.drop-after { box-shadow: 0 3px 0 var(--accent); }
+  .line { display: flex; gap: 8px; align-items: baseline; white-space: nowrap; line-height: 1.5; }
+  .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; } /* takes the spare width; long text gets "..." */
+  .name { font-weight: 600; }
+  .rc { font-size: 10px; font-weight: 700; padding: 0 4px; border: 1px solid var(--accent); border-radius: 3px; color: var(--fg); }
+  /* Secondary text. Some themes use the same colour for it as for main text,
+     so it is also made slightly see-through to stay visibly quieter. */
+  .branch, .elapsed, .detail { color: var(--muted); font-size: 12px; opacity: .8; }
+  .branch { max-width: 45%; overflow: hidden; text-overflow: ellipsis; }
+  /* Hidden (but still taking its space, so nothing shifts) until the entry is hovered. */
+  .remove { visibility: hidden; color: var(--muted); padding: 0 3px; border-radius: 3px; }
+  .project:hover .remove { visibility: visible; }
+  .remove:hover { background: var(--danger); color: #fff; }
+  #add { width: 100%; padding: 7px; background: none; color: var(--muted); border: 1px dashed var(--border); border-radius: 4px; font: inherit; cursor: pointer; }
+  #add:hover { background: var(--hover); color: var(--fg); }
+  /* Plan usage left, under the list. Empty (and so invisible) until a Claude has reported it. */
+  #usage { margin: 14px 4px 0; }
+</style>
+</head>
+<body>
+<h1>Projects</h1>
+<div id="list"></div>
+<button id="add">+ Add project</button>
+<div id="usage"></div>
+<script src="sidebar.js"></script>
+</body>
+</html>

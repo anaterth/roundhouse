@@ -1,0 +1,13 @@
+{
+  "name": "project-shell",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "description": "One window, many projects: a VS Code view and a Claude Code session per project.",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "verify-security": "node ../scripts/verify-security.js"
+  },
+  "devDependencies": { "electron": "^45.6.1" }
+}

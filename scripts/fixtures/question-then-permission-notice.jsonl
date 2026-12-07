@@ -1,0 +1,6 @@
+{"e":"SessionStart","at":1796401724618,"session_id":"00000000-0000-0000-0000-000000000000","transcript_path":"<claude-config-dir>/projects/<project>/00000000-0000-0000-0000-000000000000.jsonl","model":"claude-fable-5-2"}
+{"e":"UserPromptSubmit","at":1796402576695,"session_id":"00000000-0000-0000-0000-000000000000","transcript_path":"<claude-config-dir>/projects/<project>/00000000-0000-0000-0000-000000000000.jsonl"}
+{"e":"Stop","at":1796402580168,"session_id":"00000000-0000-0000-0000-000000000000","transcript_path":"<claude-config-dir>/projects/<project>/00000000-0000-0000-0000-000000000000.jsonl"}
+{"e":"UserPromptSubmit","at":1796402751518,"session_id":"00000000-0000-0000-0000-000000000000","transcript_path":"<claude-config-dir>/projects/<project>/00000000-0000-0000-0000-000000000000.jsonl"}
+{"e":"PreToolUse","at":1796402757350,"session_id":"00000000-0000-0000-0000-000000000000","transcript_path":"<claude-config-dir>/projects/<project>/00000000-0000-0000-0000-000000000000.jsonl","tool_name":"AskUserQuestion"}
+{"e":"Notification","at":1796402763536,"session_id":"00000000-0000-0000-0000-000000000000","transcript_path":"<claude-config-dir>/projects/<project>/00000000-0000-0000-0000-000000000000.jsonl","notification_type":"permission_prompt","message":"Claude needs your permission"}

@@ -1,0 +1,128 @@
+# Findings from testing (2026-12-04)
+
+Everything here was observed on this machine: Windows 11, VS Code 1.145.2,
+Claude Code 2.1.336, Electron 45.6.1. The throwaway scripts and screenshots from that testing are not part of the shared project.
+
+## What works
+
+| Check | Result |
+|---|---|
+| Several projects, each a full VS Code view, in one window | Works |
+| Click a project in the sidebar to switch | Works |
+| Claude auto-starts in the project's base folder, no file added to the project | Works (after VS Code's one-time trust prompt) |
+| Each Claude loads only its own project's `CLAUDE.md` | Works |
+| Each project has its own VS Code extension process | Works |
+| Hidden projects keep running | Works |
+| Ctrl+W, Ctrl+` reach VS Code instead of the app window | Works |
+| `claude --settings` adds app hooks and status line without touching global settings | Works |
+| Model available to the app | Yes, in status line data and session-start hook |
+| Remote Control on/off detectable, including mid-session | Yes, via session transcript |
+| Server refuses requests without the launch secret; unreachable from the network | Proven by `scripts/verify-security.js` (11 checks) |
+| Closing the app leaves no server or Claude running | Works |
+
+## Memory (5 projects)
+
+Measured with `scripts/measure-memory.ps1`. "Editor side" is everything except
+Claude itself.
+
+| | Editor side | Claude sessions | Total |
+|---|---|---|---|
+| Your 5 VS Code windows | 6.0 GB (about 1.2 GB each) | 4 sessions, 2.6 GB | 8.6 GB |
+| The app, 5 projects | 3.7 GB (about 0.7 GB each) | 5 sessions, 2.0 GB | 5.6 GB |
+| The app, 1 project | 1.0 GB | not started | |
+
+Of the app's 3.7 GB, the window (Electron) is 1.7 GB and the VS Code server 1.5 GB.
+
+**Not a like-for-like comparison.** The app's test projects are nearly empty
+folders with no extensions, and its Claude sessions were fresh. Your windows
+hold real projects, your extensions and long-running sessions. Expect the
+app's per-project cost to rise toward your current per-window cost once real
+projects and extensions are loaded. The fair reading: the app is in the same
+range as separate windows, not clearly cheaper. Re-measure with real projects.
+
+## Problems found, and their status
+
+| # | Problem | Status |
+|---|---|---|
+| 1 | Fixed server secret in the prototype | **Fixed**: random secret per launch, passed in a file, loopback only, verified |
+| 2 | A second Claude started when a view reloaded (terminal list is empty until VS Code restores it; a fixed wait failed 1 time in 2) | **Fixed**: per-project record of the terminal's process id |
+| 3 | VS Code's built-in Copilot Chat took keyboard focus and swallowed typing meant for Claude | **Fixed**: `chat.disableAIFeatures` in the server's settings |
+| 4 | `CLAUDE_CODE_*` variables inherited from a parent Claude session made project Claudes run as "child sessions" (transcript saving off) | **Fixed**: the server is started with those variables removed |
+| 5 | Extension folder ignored: VS Code loads only extensions listed in its `extensions.json` registry | **Fixed**: the app registers its extension (internal format, may change) |
+| 6 | Folder trust, layout and settings forgotten on every launch: VS Code web stores them per address, and the port changed each launch | **Fixed**: port chosen once, then reused |
+| 7 | A failed server start left the server running | **Fixed**: cleanup on failure, and at next start |
+| 11 | Projects never clicked did not start Claude: Chromium throttles hidden pages, so VS Code never finished starting in them | **Fixed** in two steps. Background throttling off was not enough (1 of 5 still never started: VS Code creates a terminal only after its page has been drawn). Now each view stays drawn underneath the active one until its Claude first reports in; all 5 start about 20 s after launch. Idle cost with 5 projects: about 12% of one core |
+| 12 | A question dialog showed as "Needs permission": about 6 s after showing a question, Claude Code also sends a `permission_prompt` notification for it | **Fixed**: a permission notice no longer replaces "Has a question". Regression test replays the real recording |
+| 13 | Extensions kept trying to send telemetry to Microsoft (blocked on this network), filling the logs with errors | Setting `telemetry.telemetryLevel: off` added to the app's VS Code settings; effect not yet confirmed |
+| 14 | A resumed conversation showed the RC badge: the tracker read Remote Control entries written before the resume | **Fixed**: the reporter records the transcript's size at session start; only later entries count. `scripts/verify-remote-control.js` |
+| 15 | The app removed every `CLAUDE*` environment variable, which would also drop `CLAUDE_CONFIG_DIR` for anyone who uses it | **Fixed**: only Claude Code's per-session markers are removed |
+| 16 | A Claude started by hand in a project terminal (e.g. `claude --resume <id>`) was invisible to the app, which showed "Not running" with stale model and cost | **Fixed**: a `claude` launcher is first on the PATH of every project terminal and adds the app's hooks; the reporter works out the project from the folder Claude runs in. `scripts/verify-manual-claude.js` |
+| 17 | A Claude waiting at a prompt that comes before its session (seen: "New MCP server found in this project") showed as "Not running" | **Fixed**: the extension notes each launch; the sidebar shows "Starting", then "Waiting at a startup prompt" if no session begins within 30 s. `scripts/verify-startup-prompt.js` |
+| 8 | Server keeps closed sessions' terminals alive for 3 hours | Covered for now by stopping the server on app close; needs handling when "remove project" is built |
+| 9 | Two memory folders for one place (`...-Code` and `...-code`) from starting Claude with different capitalisation | Open: the project list must store one spelling. (Drive-letter case is not a problem; Claude Code normalises it.) |
+| 10 | VS Code asks "Do you trust this folder?" before it will open a terminal, so Claude waits for one click per project (remembered afterwards) | Open decision: keep the prompt (safer) or pre-trust folders you add |
+
+## Shortcut for switching projects
+
+Windows+Tab (Task View) and Cmd+Tab on a Mac belong to the operating system; no app receives them.
+The app uses Alt+` (next) and Alt+Shift+` (previous), which VS Code leaves free.
+
+## Not a problem (test artefact)
+
+Claude Code does not load a project `CLAUDE.md` from a folder inside the Temp
+scratchpad used for the first tests. Normal folders load fine.
+
+## Overlapping projects
+
+Only happens if you list both a folder and one of its subfolders as separate
+projects, for example `suite` and `suite\app`. Then two Claudes
+work on the same files without knowing about each other, and the subfolder's
+Claude also loads the parent's `CLAUDE.md` (Claude Code reads `CLAUDE.md`
+files from the start folder upward). Listing the parent folder once
+avoids it. The app should warn when an added folder sits inside another project.
+
+## Still to evaluate
+
+Ordered by how much each could change the design.
+
+1. **Your real VS Code setup in the embedded version**: theme, settings and keybindings are untested.
+   Extensions (installed once, shared by all project views, with
+   `code-server.cmd --server-data-dir <runtime>\server-data --install-extension <id>`):
+   - Python, Pylance, Python Environments: load cleanly. Python Debugger: installed. None tried on real Python code yet.
+   - Claude Code (the VS Code extension): **removed on purpose.** It starts its own second Claude
+     for its side panel, outside the app's tracking, which breaks one-Claude-per-project.
+   - Remote - SSH, WSL, Remote Explorer: need the desktop app; cannot work here.
+   - A view picks up newly installed extensions after "Developer: Reload Window"; its Claude survives the reload.
+2. **Licence**: the VS Code Server licence terms versus embedding it in a personal app.
+   Fallback: an open-source build (code-server / openvscode-server), different extension marketplace.
+3. **Status hooks**: SessionStart, UserPromptSubmit, Stop and SessionEnd are verified against a real
+   Claude run (`scripts/verify-status.js`). Has a question, Needs permission and Idle-after-Done
+   are built but have not been seen live. In one-shot (`-p`) mode SessionStart carries no model.
+4. **Everyday interactions** (important, used a lot): pasting an image into Claude,
+   dragging a file into the terminal, links opening in the normal browser,
+   Claude's sign-in flow. Link handling is implemented but none of these are tested.
+5. **Memory with real projects** and more than five of them.
+6. **Long runs**: hours-long hidden work, PC sleep/wake, server crash.
+7. **Hook overhead**: each hook starts a small program; hook only what the sidebar needs.
+8. **Auto mode across many unattended Claudes**: consider a per-project permission mode.
+
+## Before sharing this project
+
+- **Publish a fresh copy, not this repository's history.** Early commits contain
+  personal material (machine paths, screenshots, recorded session data). The
+  current files are clean; the history is not. Share by copying the working
+  files into a new repository.
+- **Windows only.** Process handling uses `taskkill` and PowerShell, and the data
+  folder is under `%LOCALAPPDATA%`. macOS/Linux support needs those three
+  things replaced (`app/server.js`, `app/paths.js`, the remove action in
+  `app/main.js`, `scripts/measure-memory.ps1`).
+- **Licence** of the VS Code Server for this use is still unreviewed (see above).
+- Nothing personal belongs in tracked files: the project list, sessions and
+  settings overrides live in the app's data folder, and `_local/` is ignored by git.
+
+## Dependencies outside our control
+
+- VS Code web server behaviour and its extension registry format.
+- Claude Code hook events and status line data.
+- Claude Code's transcript format (`bridge-session` entries) for the Remote
+  Control indicator. If it changes, show "unknown" rather than a wrong value.

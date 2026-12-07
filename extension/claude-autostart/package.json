@@ -1,0 +1,11 @@
+{
+  "name": "claude-autostart",
+  "displayName": "Claude Autostart (Roundhouse)",
+  "description": "Starts one Claude Code session per project, in the project's base folder.",
+  "version": "0.1.0",
+  "publisher": "local",
+  "engines": { "vscode": "^1.80.0" },
+  "activationEvents": ["onStartupFinished"],
+  "capabilities": { "untrustedWorkspaces": { "supported": true } },
+  "main": "./extension.js"
+}

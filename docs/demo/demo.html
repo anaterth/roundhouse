@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>App demo</title>
+<!--
+  Demo picture of the app with invented projects, numbers and code.
+  LEFT:  the app's real sidebar page in a frame, fed fake data (demo-preload.js).
+  RIGHT: a hand-drawn stand-in for the VS Code view the app embeds. It is not
+         VS Code; it only shows what a project view contains (files, an editor,
+         and the project's Claude in the terminal).
+  Rendered to docs/app-demo.png by docs/demo/render.js.
+-->
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; width: 1600px; height: 1000px; overflow: hidden; background: #121314; color: #bfbfbf;
+         font: 13px "Segoe UI", sans-serif; display: grid; grid-template: 32px 1fr / 270px 1fr; }
+  .titlebar { grid-column: 1 / 3; background: #191a1b; border-bottom: 1px solid #2a2b2c; display: flex; align-items: center; padding: 0 12px; gap: 8px; color: #9d9d9d; }
+  .titlebar b { color: #d0d0d0; font-weight: 600; }
+  .titlebar .win { margin-left: auto; letter-spacing: 18px; font-size: 12px; }
+  iframe { border: 0; width: 270px; height: 100%; border-right: 1px solid #2a2b2c; }
+
+  /* --- stand-in for the embedded VS Code view --- */
+  .code { display: grid; grid-template: 1fr 22px / 48px 240px 1fr; min-width: 0; }
+  .activity { background: #191a1b; border-right: 1px solid #2a2b2c; display: flex; flex-direction: column; align-items: center; gap: 22px; padding-top: 14px; color: #6f6f6f; font-size: 20px; }
+  .activity .on { color: #d0d0d0; }
+  .explorer { background: #191a1b; border-right: 1px solid #2a2b2c; padding: 10px 0; overflow: hidden; }
+  .explorer h2 { font-size: 11px; font-weight: 400; letter-spacing: .04em; margin: 0 0 8px 16px; color: #9d9d9d; text-transform: uppercase; }
+  .tree div { padding: 3px 0 3px 18px; white-space: nowrap; }
+  .tree .d1 { padding-left: 32px; } .tree .d2 { padding-left: 46px; }
+  .tree .sel { background: #2c2d2e; color: #e0e0e0; }
+  .tree .m { color: #d7ba7d; } .tree .u { color: #73c991; }
+  .tree .dim { color: #7a7a7a; }
+  .main { display: grid; grid-template-rows: 35px 1fr 440px; min-width: 0; }
+  .tabs { background: #191a1b; display: flex; border-bottom: 1px solid #2a2b2c; }
+  .tab { padding: 0 16px; display: flex; align-items: center; gap: 8px; border-right: 1px solid #2a2b2c; color: #8c8c8c; }
+  .tab.on { background: #121314; color: #e0e0e0; border-top: 1px solid #3994bc; }
+  .editor { font: 14px/1.55 Consolas, "Cascadia Mono", monospace; padding: 10px 0; overflow: hidden; white-space: pre; }
+  .editor .ln { display: inline-block; width: 52px; text-align: right; padding-right: 18px; color: #5a5a5a; }
+  .k { color: #569cd6; } .f { color: #dcdcaa; } .s { color: #ce9178; } .c { color: #6a9955; } .n { color: #b5cea8; } .t { color: #4ec9b0; } .v { color: #9cdcfe; }
+  .panel { border-top: 1px solid #2a2b2c; display: grid; grid-template-rows: 35px 1fr; min-height: 0; }
+  .ptabs { display: flex; align-items: center; gap: 22px; padding: 0 18px; color: #8c8c8c; font-size: 12px; text-transform: uppercase; letter-spacing: .03em; }
+  .ptabs .on { color: #e0e0e0; border-bottom: 1px solid #3994bc; padding: 9px 0; }
+  .ptabs .right { margin-left: auto; text-transform: none; color: #9d9d9d; }
+  .term { font: 14px/1.5 Consolas, "Cascadia Mono", monospace; padding: 4px 22px; white-space: pre; overflow: hidden; color: #cfcfcf; }
+  .term .dim { color: #8a8a8a; } .term .hl { color: #7aa2f7; } .term .ok { color: #73c991; } .term .warn { color: #d7ba7d; }
+  .term .box { color: #1b1c1d; background: #7aa2f7; }
+  .statusbar { grid-column: 1 / 4; background: #191a1b; border-top: 1px solid #2a2b2c; display: flex; align-items: center; gap: 18px; padding: 0 12px; font-size: 12px; color: #9d9d9d; }
+  .statusbar .right { margin-left: auto; display: flex; gap: 18px; }
+</style>
+</head>
+<body>
+  <!-- No app name in the title bar for now; only the project on screen. -->
+  <div class="titlebar"><span>weather-station</span><span class="win">─ ☐ ✕</span></div>
+
+  <!-- The app's real sidebar page, drawing fake data. -->
+  <iframe src="../../app/sidebar.html"></iframe>
+
+  <div class="code">
+    <div class="activity"><span class="on">▤</span><span>⌕</span><span>⑂</span><span>▷</span><span>▦</span></div>
+
+    <div class="explorer">
+      <h2>Explorer</h2>
+      <div class="tree">
+        <div>⌄ weather-station</div>
+        <div class="d1">⌄ sensors</div>
+        <div class="d2 sel m">barometer.py<span style="float:right;padding-right:14px">M</span></div>
+        <div class="d2">hygrometer.py</div>
+        <div class="d2">anemometer.py</div>
+        <div class="d1">⌄ dashboard</div>
+        <div class="d2">charts.py</div>
+        <div class="d2 u">units.py<span style="float:right;padding-right:14px">U</span></div>
+        <div class="d1">› tests</div>
+        <div class="d1">› data</div>
+        <div class="d1 dim">.gitignore</div>
+        <div class="d1">CLAUDE.md</div>
+        <div class="d1">pyproject.toml</div>
+        <div class="d1">README.md</div>
+      </div>
+    </div>
+
+    <div class="main">
+      <div class="tabs"><div class="tab on">barometer.py</div><div class="tab">charts.py</div><div class="tab">README.md</div></div>
+
+<div class="editor"><span class="ln">1</span><span class="s">"""Read air pressure from the station's barometer."""</span>
+<span class="ln">2</span><span class="k">from</span> dataclasses <span class="k">import</span> dataclass
+<span class="ln">3</span><span class="k">from</span> datetime <span class="k">import</span> datetime
+<span class="ln">4</span>
+<span class="ln">5</span><span class="v">HPA_PER_INHG</span> = <span class="n">33.8639</span>  <span class="c"># hectopascals in one inch of mercury</span>
+<span class="ln">6</span>
+<span class="ln">7</span>
+<span class="ln">8</span><span class="k">@dataclass</span>
+<span class="ln">9</span><span class="k">class</span> <span class="t">Reading</span>:
+<span class="ln">10</span>    taken_at: <span class="t">datetime</span>
+<span class="ln">11</span>    pressure_hpa: <span class="t">float</span>
+<span class="ln">12</span>
+<span class="ln">13</span>    <span class="k">def</span> <span class="f">in_inhg</span>(<span class="v">self</span>) -> <span class="t">float</span>:
+<span class="ln">14</span>        <span class="s">"""The same pressure in inches of mercury."""</span>
+<span class="ln">15</span>        <span class="k">return</span> <span class="v">self</span>.pressure_hpa / <span class="v">HPA_PER_INHG</span>
+<span class="ln">16</span>
+<span class="ln">17</span>
+<span class="ln">18</span><span class="k">def</span> <span class="f">read_pressure</span>(<span class="v">bus</span>, <span class="v">address</span>=<span class="n">0x76</span>) -> <span class="t">Reading</span>:
+<span class="ln">19</span>    <span class="c"># The sensor reports pascals; the rest of the app works in hPa.</span>
+<span class="ln">20</span>    raw = bus.<span class="f">read_word</span>(address, <span class="n">0xF7</span>)
+<span class="ln">21</span>    <span class="k">return</span> <span class="t">Reading</span>(datetime.<span class="f">now</span>(), raw / <span class="n">100</span>)</div>
+
+      <div class="panel">
+        <div class="ptabs"><span>Problems</span><span>Output</span><span>Debug Console</span><span class="on">Terminal</span><span class="right">▸ Claude</span></div>
+<div class="term"><span class="ok">●</span> The barometer reports hPa, but the dashboard labels the chart "inHg" without
+  converting. That is why last week's readings look 34 times too high.
+
+<span class="ok">●</span> I can fix it in <span class="hl">dashboard/charts.py</span>. One thing to settle first.
+
+ <span class="box"> ☐ Units </span>
+
+ <b>Which unit should the pressure chart show?</b>
+
+ <span class="hl">❯ 1. hPa</span>
+      Keep the sensor's unit and correct the label.
+   2. inHg
+      Convert each reading before charting.
+   3. Both, with a toggle on the chart
+
+ <span class="dim">Enter to select · ↑/↓ to navigate · Esc to cancel</span>
+
+ <span class="dim">Opus 5.5 │ ctx</span> <span class="ok">71% free</span> <span class="dim">│ session $4.82</span></div>
+      </div>
+    </div>
+
+    <div class="statusbar"><span>⑂ main*</span><span>↻ 0↓ 2↑</span><span>⊘ 0 ⚠ 0</span>
+      <span class="right"><span>Ln 15, Col 44</span><span>Spaces: 4</span><span>UTF-8</span><span>Python</span></span></div>
+  </div>
+</body>
+</html>

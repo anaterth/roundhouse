@@ -1,0 +1,7 @@
+node_modules/
+
+# Personal or machine-specific material: never part of the shared project.
+_local/
+
+# Old location of the project list (now kept in the app data folder).
+app/projects.json
