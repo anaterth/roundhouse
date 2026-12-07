@@ -154,7 +154,9 @@ what testing turned up.
 
 ## Support
 
-If Roundhouse is useful to you, you can [buy me a coffee](https://buymeacoffee.com/anaterth).
+If Roundhouse is useful to you, you can buy me a coffee:
+
+<a href="https://buymeacoffee.com/anaterth"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy me a coffee" height="50"></a>
 
 ## Licence
 
