@@ -94,6 +94,13 @@ Ordered by how much each could change the design.
    - Remote - SSH, WSL, Remote Explorer: need the desktop app; cannot work here.
    - A view picks up newly installed extensions after "Developer: Reload Window"; its Claude survives the reload.
 2. **Licence**: the VS Code Server licence terms versus embedding it in a personal app.
+   Reviewed 2026-12-07 (https://code.visualstudio.com/license/server). The terms allow any
+   number of copies "with Microsoft Visual Studio Code", and Microsoft's docs say an instance is
+   for a single user and may not be hosted as a service. The app fits that: each person's own
+   VS Code downloads and runs the server, for that person, on 127.0.0.1 only. The terms do not
+   mention a non-Microsoft window showing the server's page, and clause 5.5 forbids combining
+   the server "with any of your applications for others to use"; the app never bundles or
+   redistributes the server, but that clause is the one to re-read if this ever ships as an installer.
    Fallback: an open-source build (code-server / openvscode-server), different extension marketplace.
 3. **Status hooks**: SessionStart, UserPromptSubmit, Stop and SessionEnd are verified against a real
    Claude run (`scripts/verify-status.js`). Has a question, Needs permission and Idle-after-Done
@@ -116,7 +123,7 @@ Ordered by how much each could change the design.
   folder is under `%LOCALAPPDATA%`. macOS/Linux support needs those three
   things replaced (`app/server.js`, `app/paths.js`, the remove action in
   `app/main.js`, `scripts/measure-memory.ps1`).
-- **Licence** of the VS Code Server for this use is still unreviewed (see above).
+- **Licence** of the VS Code Server: reviewed, see above. Never bundle the server with the app.
 - Nothing personal belongs in tracked files: the project list, sessions and
   settings overrides live in the app's data folder, and `_local/` is ignored by git.
 

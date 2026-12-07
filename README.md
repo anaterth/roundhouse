@@ -160,5 +160,8 @@ If Roundhouse is useful to you, you can [buy me a coffee](https://buymeacoffee.c
 
 [MIT](LICENSE). The licence covers this repository only. Roundhouse does not include
 VS Code or Claude Code: it runs the copies you have installed, each under its own
-terms. Whether Microsoft's terms for the VS Code server cover this use has not
-been reviewed; check them yourself before relying on it.
+terms. The VS Code server that your own VS Code downloads is used under
+Microsoft's [VS Code Server licence](https://code.visualstudio.com/license/server):
+it is for use with VS Code, by one person, and may not be hosted or offered to
+others as a service. Roundhouse keeps to that: the server is never bundled or
+redistributed, and it only answers on your own machine.
