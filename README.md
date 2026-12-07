@@ -47,7 +47,7 @@ the branch display, `git`.
 
 ```powershell
 git clone https://github.com/anaterth/roundhouse.git
-cd roundhousepp
+cd roundhouse\app
 npm install      # first time only
 npm start
 ```
