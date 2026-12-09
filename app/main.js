@@ -39,6 +39,18 @@ Menu.setApplicationMenu(null);
 // a window that is fully covered by others, which makes screenshots fail.
 if (process.env.PROJECT_SHELL_SHOTS) app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
 
+// Turn off the browser's file cache for the project views.
+//
+// Why: every project view asks the server for the same main script at the
+// same moment. With the cache on, Chromium lets the first request save the
+// file while the others wait to read that saved copy. If saving fails (seen
+// with VS Code 1.150, 2026-12-09, error ERR_CACHE_WRITE_FAILURE), the waiting
+// views get no script at all: one project loaded and every other one showed
+// "The editor failed to load". Without the cache each view downloads its own
+// copy. The server is on this machine, so that costs almost nothing.
+// Reproduce: scripts/verify-parallel-views.js.
+app.commandLine.appendSwitch('disable-http-cache');
+
 // A second copy of the app would start a second server and a second Claude
 // per project. Refuse to run twice.
 if (!app.requestSingleInstanceLock()) app.quit();

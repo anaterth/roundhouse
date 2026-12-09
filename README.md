@@ -146,6 +146,7 @@ node scripts/verify-usage.js                    # the Claude usage block picks t
 node scripts/verify-cwd-change.js               # real Claude run: a Claude that changes folder keeps reporting
 node scripts/verify-background-tasks.js         # background shells and agents are counted, then cleared
 node scripts/verify-autostart-record.js         # a stale "Claude is running" record does not block a start
+node scripts/verify-parallel-views.js           # five views opened together all load
 powershell -File scripts/measure-memory.ps1     # memory: your VS Code windows vs. the app
 ```
 
