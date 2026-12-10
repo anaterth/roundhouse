@@ -97,15 +97,18 @@ Your own Claude Code settings and status line are read but never changed: the
 app's hooks and status line are added with `claude --settings`, only for Claudes
 the app starts.
 
-VS Code extensions are installed once for the app and apply to every project view:
+**Extensions:** the app's VS Code starts without your usual extensions. Install
+the ones you want once and they apply to every project view (`<version>` is the
+one folder name you'll find in `serve-web`):
 
 ```powershell
 & "$env:LOCALAPPDATA\vscode-project-shell\cli-data\serve-web\<version>\bin\code-server.cmd" `
   --server-data-dir "$env:LOCALAPPDATA\vscode-project-shell\server-data" --install-extension <publisher.name>
 ```
 
-Do not install the Claude Code VS Code extension there: it starts a second,
-untracked Claude in every project view.
+One exception: don't install the Claude Code extension. Roundhouse already runs
+a Claude per project, and the extension would start a second one the sidebar
+can't see.
 
 ## How it works
 
@@ -130,9 +133,12 @@ The local server can open terminals, so it is locked to this app:
 - project views can't navigate away from the server; outside links open in your browser;
 - the server is stopped when the app closes, and a leftover one is stopped at next start.
 
-## Checks
+## Tests (for contributors)
 
-All of these run against real programs and real files, and are safe to run while the app is open:
+You only need these if you change the code: each script checks that one part of
+the app still works and prints PASS or FAIL per check. They run against real
+programs and real files (a few start a real Claude, so they use a little of your
+Claude plan), and are safe to run while the app is open:
 
 ```powershell
 node scripts/verify-security.js                 # attacks a real server: 11 checks
