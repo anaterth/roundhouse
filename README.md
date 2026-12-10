@@ -9,7 +9,10 @@ full workspace, and the list on the left turns you to whichever one you want.)
 *Demo picture with invented projects, numbers and code. The project list is the
 app's real sidebar; the editor side is a drawn stand-in for the VS Code view.
 Regenerate it with `node app/node_modules/electron/cli.js docs/demo/render.js`.*
- A project list on the left; on the right, a full
+
+<a href="https://buymeacoffee.com/anaterth"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy me a coffee" height="50"></a>
+
+A project list on the left; on the right, a full
 VS Code view for the selected project. Every project has its own Explorer, tabs,
 terminals and **its own Claude Code session**, started in that project's base
 folder so it uses only that project's `CLAUDE.md`, settings and memory.
@@ -158,12 +161,6 @@ powershell -File scripts/measure-memory.ps1     # memory: your VS Code windows v
 
 `docs/DESIGN.md` has the design and what is verified; `docs/FINDINGS.md` has
 what testing turned up.
-
-## Support
-
-If Roundhouse is useful to you, you can buy me a coffee:
-
-<a href="https://buymeacoffee.com/anaterth"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy me a coffee" height="50"></a>
 
 ## Licence
 
