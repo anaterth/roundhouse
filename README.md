@@ -118,7 +118,7 @@ can't see.
 | Piece | File | Job |
 |---|---|---|
 | Window and project switching | `app/main.js` | Hosts the sidebar and one locked-down VS Code view per project |
-| Local VS Code server | `app/server.js` | Starts `code serve-web` securely; stops it on exit |
+| Local VS Code server | `app/server.js` | Starts VS Code's web server securely; stops it on exit (`app/main.js` restarts it if it stops answering) |
 | Sidebar | `app/sidebar.*` | Project list with live status; reports clicks |
 | Status tracking | `app/status.js` | Turns Claude's reports, the transcript and git into each entry |
 | Claude reporting | `app/hooks/report.js`, `app/claude-settings.js` | Hooks and status line that app-started Claudes use to report in |
@@ -156,6 +156,7 @@ node scripts/verify-cwd-change.js               # real Claude run: a Claude that
 node scripts/verify-background-tasks.js         # background shells and agents are counted, then cleared
 node scripts/verify-autostart-record.js         # a stale "Claude is running" record does not block a start
 node scripts/verify-parallel-views.js           # five views opened together all load
+node scripts/verify-server-restart.js           # the app survives its server dying (e.g. a VS Code update)
 powershell -File scripts/measure-memory.ps1     # memory: your VS Code windows vs. the app
 ```
 

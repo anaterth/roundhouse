@@ -390,6 +390,16 @@ function startTracker({ runtimeDir, projects, onChange }) {
     // Stop tracking a removed project. Its saved conversation is kept, so
     // adding the folder again later resumes where it left off.
     remove: name => { const i = tracked.findIndex(t => t.name === name); if (i >= 0) tracked.splice(i, 1); publish(); },
+    // The app has just stopped every Claude (server restart). A force-stopped
+    // Claude never reports that it ended, so forget them all here, and read
+    // only reports written from now on: each events file is read from its
+    // current end, so the old Claude's lines are not replayed.
+    reset: () => {
+      const sizeNow = f => { try { return fs.statSync(f).size; } catch { return 0; } }; // 0 = not created yet
+      for (const t of tracked) { t.s = fresh(); t.tailEvents = makeTail(sizeNow(t.eventsFile)); t.seqSeen = 0; }
+      pollGit(); // fresh() also cleared the git details
+      publish();
+    },
     stop: () => timers.forEach(clearInterval),
   };
 }

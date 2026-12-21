@@ -7,7 +7,7 @@ const { app, BaseWindow, WebContentsView, Menu, ipcMain, session, shell, dialog 
 const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
-const { startServer } = require('./server');
+const { startServer, probeStatus } = require('./server');
 const { runtimeDir, claudeDir } = require('./paths');
 const { writeClaudeSettings } = require('./claude-settings');
 const { writeClaudeShim } = require('./shim');
@@ -204,6 +204,11 @@ app.whenReady().then(async () => {
   };
 
   // --- One VS Code view per project.
+  // VS Code's web address takes the folder as ?folder=/C:/path (forward
+  // slashes, leading slash). The secret rides along once; the server answers
+  // with a redirect that moves it into a cookie. Built fresh each time because
+  // a restarted server has a new secret.
+  const viewUrl = p => `${server.origin}/?tkn=${server.token}&folder=${encodeURIComponent('/' + p.path.replace(/\\/g, '/'))}`;
   const views = new Map();
   const addView = p => {
     const v = new WebContentsView({
@@ -226,11 +231,7 @@ app.whenReady().then(async () => {
       if (/^https?:\/\//i.test(url) && !url.startsWith(server.origin)) shell.openExternal(url);
       return { action: 'deny' };
     });
-    // VS Code's web address takes the folder as ?folder=/C:/path (forward
-    // slashes, leading slash). The secret rides along once; the server
-    // answers with a redirect that moves it into a cookie.
-    const folder = '/' + p.path.replace(/\\/g, '/');
-    wc.loadURL(`${server.origin}/?tkn=${server.token}&folder=${encodeURIComponent(folder)}`);
+    wc.loadURL(viewUrl(p));
     // Not hidden yet: see `started` below.
     win.contentView.addChildView(v);
     views.set(p.name, v);
@@ -446,6 +447,66 @@ app.whenReady().then(async () => {
       detail: 'Closing stops every project\'s Claude. Conversations are resumed next time you open the app, but work in progress is interrupted.',
     }).then(answer => { if (answer.response === 1) { closeConfirmed = true; win.close(); } });
   });
+
+  // --- Keep the VS Code server alive. ---
+  // If the server dies while the app is open, every project view freezes and
+  // nothing says why. Seen 2026-12-11 and 2026-12-21, both times when VS Code
+  // updated itself. On 12-21 the port even stayed open: the server's helpers
+  // had inherited its listening socket, so connections were accepted and never
+  // answered. So "alive" means "answers a request", not "process exists".
+  //
+  // Restarting stops every project's Claude (a new server starts new ones,
+  // which resume their conversations). The old Claudes may still be running
+  // behind the dead server, and their state reaches the sidebar through files,
+  // not the server, so we can still see if any is busy. If one is, ask first.
+  let failedChecks = 0;
+  let restarting = false;
+  let asked = false; // asked about this outage already; don't ask again every check
+
+  const restartServer = async () => {
+    if (restarting) return;
+    restarting = true;
+    log('VS Code server not answering: restarting it');
+    try {
+      server.stop(); // also ends the old Claudes, so no project ever gets two
+      server = await startServer(runtimeDir, shimDir);
+      // New server, new secret: reload every view. Claudes start again only in
+      // views that are drawn, so draw them all until each reports in (see `started`).
+      started.clear();
+      tracker.reset(); // the stopped Claudes never said they ended; show them as not running
+      for (const p of projects) views.get(p.name).webContents.loadURL(viewUrl(p));
+      if (active) show(active);
+      failedChecks = 0;
+      asked = false;
+      log('VS Code server restarted');
+    } catch (e) {
+      log(`VS Code server restart failed: ${e && e.message || e}`); // the next check tries again
+    }
+    restarting = false;
+  };
+
+  const checkServer = async () => {
+    // Any HTTP answer means it is up. Without the secret it answers 403.
+    const answered = (await probeStatus(`${server.origin}/`)) !== 0;
+    failedChecks = answered ? 0 : failedChecks + 1;
+    if (answered) asked = false;
+    if (failedChecks >= config.serverFailedChecks && !restarting) {
+      const busy = status.filter(p => p.state === 'working' || p.state === 'background').map(p => p.name);
+      if (!busy.length) await restartServer();
+      else if (!asked) {
+        asked = true;
+        // Not awaited: checks carry on meanwhile, and if the busy Claudes
+        // finish first, the server is restarted without waiting for an answer.
+        dialog.showMessageBox(win, {
+          type: 'warning', buttons: ['Wait for them to finish', 'Restart now'], defaultId: 0, cancelId: 0,
+          message: 'The VS Code server has stopped answering, so the project views can\'t be used.',
+          detail: `This usually means VS Code just updated itself. Restarting the server restarts every project's Claude (conversations are resumed), but Claude is still working in: ${busy.join(', ')}. If you wait, the server restarts as soon as they finish.`,
+        }).then(answer => { if (answer.response === 1 && failedChecks >= config.serverFailedChecks) restartServer(); });
+      }
+    }
+    setTimeout(checkServer, config.serverCheckMs); // next check only after this one finished, so checks never pile up
+  };
+  setTimeout(checkServer, config.serverCheckMs);
 
   // Closing the window ends the app, which stops the server (see before-quit).
   win.on('closed', () => app.quit());

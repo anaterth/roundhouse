@@ -20,7 +20,11 @@ const DEFAULTS = {
 
   // Programs the app starts. Plain names are looked up on your PATH; use a
   // full path here if one of them is installed somewhere unusual.
-  codeCommand: 'code',        // VS Code's command-line launcher
+  // VS Code's server program. It sits next to `code` in VS Code's bin folder,
+  // which VS Code puts on your PATH. Not `code` itself: `code serve-web` runs
+  // Code.exe, which starts this program and stays in between, and VS Code's
+  // updater force-ends every Code.exe, taking the server down with it.
+  serverCommand: 'code-tunnel',
   claudeCommand: 'claude',    // Claude Code
   nodeCommand: 'node',        // runs the small reporter script Claude Code calls
 
@@ -38,6 +42,12 @@ const DEFAULTS = {
   startupPromptMs: 30000,
 
   serverStartTimeoutMs: 180000, // first launch downloads the VS Code server, which can take a minute or more
+
+  // How often the app checks that the VS Code server still answers, and how
+  // many checks in a row must fail before it restarts the server. More than
+  // one, so a single slow answer never restarts every project's Claude.
+  serverCheckMs: 10000,
+  serverFailedChecks: 2,
 };
 
 let overrides = {};

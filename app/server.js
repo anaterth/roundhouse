@@ -115,23 +115,23 @@ async function startServer(runtimeDir, pathFirst) {
   fs.writeFileSync(tokenFile, token, { mode: 0o600 });
 
   const port = await stablePort(runtimeDir);
-  const q = p => `"${p}"`; // shell:true joins args unquoted; quote paths ourselves
   const args = [
-    'serve-web',
     '--host', HOST,
     '--port', String(port),
-    '--connection-token-file', q(tokenFile),
+    '--connection-token-file', tokenFile,
     '--accept-server-license-terms', // TODO(licence): terms still to be reviewed, see docs/FINDINGS.md
     '--disable-telemetry',
-    '--server-data-dir', q(path.join(runtimeDir, 'server-data')),
-    '--cli-data-dir', q(path.join(runtimeDir, 'cli-data')),
+    '--server-data-dir', path.join(runtimeDir, 'server-data'),
+    '--cli-data-dir', path.join(runtimeDir, 'cli-data'),
   ];
   const log = fs.openSync(path.join(runtimeDir, 'server.log'), 'w');
-  // `code` is a .cmd file on Windows, which needs shell:true to run.
-  // One command string (not an args array): with shell:true Node only joins
-  // the array with spaces anyway, and warns about it.
-  const child = spawn(`${config.codeCommand} ${args.join(' ')}`, {
-    shell: true, windowsHide: true, stdio: ['ignore', log, log],
+  // Started directly, with no Code.exe in between (see serverCommand in
+  // config.js). It is a real .exe, so no shell is needed, and Node passes
+  // each argument as-is (paths with spaces need no extra quoting).
+  // Its output goes to a file, never a pipe: a pipe would tie its life to
+  // whichever process holds the other end.
+  const child = spawn(config.serverCommand, ['serve-web', ...args], {
+    windowsHide: true, stdio: ['ignore', log, log],
     // PROJECT_SHELL_RUNTIME tells our VS Code extension where to keep its
     // "which Claude belongs to which project" records.
     env: cleanEnv({ PROJECT_SHELL_RUNTIME: runtimeDir }, pathFirst),
