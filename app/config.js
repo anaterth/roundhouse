@@ -32,9 +32,14 @@ const DEFAULTS = {
 
   // How often the app looks for changes, in milliseconds.
   pollReportsMs: 500,         // Claude's state and status line data (cheap: a few small files)
-  pollRemoteControlMs: 3000,  // Remote Control on/off, from the session transcript
+  pollTranscriptsMs: 3000,    // background shells and agents, from the session transcript
+  pollSessionsMs: 1000,       // Remote Control on/off and approvals, from Claude Code's list of running sessions
   pollGitMs: 15000,           // git branch / changes (runs `git status` per repo)
   pollThemeMs: 3000,          // VS Code colour theme, so the project list can match it
+
+  // How long after a change of state Claude Code's list of running sessions is
+  // ignored for that project, because it may not have caught up yet.
+  statusSettleMs: 1000,
 
   // Claude normally begins its session within a few seconds of being started.
   // If it still hasn't after this long, it is waiting on you at a prompt that

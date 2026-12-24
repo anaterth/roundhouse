@@ -1,13 +1,15 @@
 // Works out what the sidebar shows for each project:
 //   state + since   from Claude Code hook events      (<id>.events.jsonl)
-//   model/ctx/cost  from the status line data         (<id>.status.json)
-//   Remote Control  from the session's transcript file
+//   model/effort/ctx/cost  from the status line data  (<id>.status.json)
+//   Remote Control  from Claude Code's own list of running sessions
+//   background work from hook events, and the session's transcript file in between
 //   branch + dirty  from git
 // The first two are written by hooks/report.js.
 const fs = require('fs');
 const path = require('path');
 const { execFile } = require('child_process');
 const { projectId } = require('./ids');
+const { claudeDir } = require('./paths');
 const config = require('./config');
 
 // States, as shown in the sidebar.
@@ -15,13 +17,19 @@ const config = require('./config');
 //   working     Working            done      Done (reply finished)
 //   question    Has a question     permission  Needs permission
 //   starting    Starting...        prompt    Waiting at a startup prompt
+//   error       Stopped by an error            interrupted  You stopped the reply
+//   compacting  Compacting the conversation
 //   background  N shells / agents running (reply finished, background work still going)
 // ("prompt" and "background" are not stored: they are worked out in publish.)
 const fresh = () => ({
   state: 'stopped', since: Date.now(),
-  model: null, ctx: null, cost: null,
+  model: null, effort: null, ctx: null, cost: null,
   rc: false,
-  tasks: {},         // background work Claude started that is still running: { taskId: 'shell' | 'agent' }; see applyTaskLine
+  name: null,        // the session's name, if it has one
+  error: null,       // in state 'error': which kind, e.g. 'rate_limit'
+  wakeups: 0,        // times Claude has scheduled itself to wake up again
+  beforeCompact: null, // { state, since } to go back to when compacting is done
+  tasks: {},         // background work Claude started that is still running: { taskId: 'shell' | 'agent' | 'other' }; see applyTaskLine
   limits: null,      // your plan's usage limits, as this project's Claude last reported them; see accountUsage
   branch: null, dirty: false, ahead: 0, behind: 0, // the project folder's own git repo, if it is one
   repos: [],         // otherwise: git repos one level down, [{ name, branch, dirty, ahead, behind }]
@@ -43,6 +51,16 @@ function setState(s, state) {
   s.apiMsAtWait = (state === 'permission' || state === 'question') ? s.apiMs : null;
 }
 
+// Compacting ended, or was cancelled: carry on as before, elapsed time included.
+function endCompact(s) {
+  if (s.state !== 'compacting') return;
+  setState(s, s.beforeCompact.state);
+  s.since = s.beforeCompact.since;
+}
+
+// Claude Code's task type -> what the sidebar counts it as.
+const TASK_KINDS = { shell: 'shell', subagent: 'agent', teammate: 'agent' }; // the rest (monitor, workflow, ...) are 'other'
+
 // One hook event -> new state. Pure logic (no files), so it is easy to test.
 function applyEvent(s, ev) {
   if (ev.transcript_path) s.transcript = ev.transcript_path;
@@ -56,9 +74,12 @@ function applyEvent(s, ev) {
     // reported in, it must not push the state backwards.
     case 'Launch': if (s.state === 'stopped') setState(s, 'starting'); break;
     case 'SessionStart':
+      // Compacting reports a session start too, but it is the same Claude carrying
+      // on: it may be in the middle of a reply, and its background work still runs.
+      if (ev.source === 'compact') break;
       setState(s, 'idle');
-      s.rc = false;                 // Remote Control does not carry over into a new or resumed session
-      s.tasks = {};                 // nor does background work: it dies with the session that started it
+      s.tasks = {};                 // background work and wake-ups die with the session that started them
+      s.wakeups = 0;
       s.sessionSeq += 1;
       s.transcriptFrom = ev.transcript_size || 0;
       if (!s.model && ev.model) s.model = ev.model; // model id, until the status line gives the display name
@@ -66,6 +87,9 @@ function applyEvent(s, ev) {
     case 'UserPromptSubmit': setState(s, 'working'); break;
     case 'PreToolUse':  if (ev.tool_name === 'AskUserQuestion') setState(s, 'question'); break;
     case 'PostToolUse': if (ev.tool_name === 'AskUserQuestion') setState(s, 'working'); break;
+    // Sent the moment Claude asks. It is also sent for a question dialog, which
+    // has its own, more exact label.
+    case 'PermissionRequest': setState(s, ev.tool_name === 'AskUserQuestion' ? 'question' : 'permission'); break;
     case 'Notification': {
       // Claude Code labels notifications with a type; older versions only had
       // the message text, so fall back to reading that.
@@ -78,21 +102,48 @@ function applyEvent(s, ev) {
         if (s.state !== 'question') setState(s, 'permission');
       }
       // "Idle" means: finished a while ago and still waiting for you. Only
-      // relabel a finished reply; never hide a question or permission request.
+      // relabel a finished reply; never hide a question, permission request or error.
       else if ((type === 'idle_prompt' || /waiting for your input/i.test(msg)) && s.state === 'done') setState(s, 'idle');
       break;
     }
-    case 'Stop': setState(s, 'done'); break;
-    case 'SessionEnd': setState(s, 'stopped'); s.tasks = {}; break;
+    case 'Stop':
+      setState(s, 'done');
+      // Claude Code's own list of what is still running, so it replaces ours.
+      // Absent if Claude Code couldn't get at it: then keep what we have.
+      if (ev.background_tasks) s.tasks = Object.fromEntries(ev.background_tasks.map(t => [t.id, TASK_KINDS[t.type] || 'other']));
+      if (ev.wakeups !== undefined) s.wakeups = ev.wakeups;
+      break;
+    case 'StopFailure': setState(s, 'error'); s.error = ev.error; break; // instead of Stop
+    case 'Interrupt': setState(s, 'interrupted'); break;                 // instead of Stop
+    case 'PreCompact':
+      if (s.state !== 'compacting') s.beforeCompact = { state: s.state, since: s.since };
+      setState(s, 'compacting');
+      break;
+    case 'PostCompact': endCompact(s); break;
+    case 'SessionEnd': setState(s, 'stopped'); s.tasks = {}; s.wakeups = 0; break;
   }
+}
+
+// What Claude Code itself says the session is doing ('busy', 'waiting', 'idle',
+// ...; from runningSessions), used only for two changes no hook reports:
+//   - you approved a permission request or answered a question. Without this a
+//     long command you approved would show "Needs permission" until it ended;
+//   - you cancelled compacting with Esc.
+function applySessionStatus(s, status) {
+  // This and the hook event come from two different places, so right after a
+  // change the status may still be the old one. Give it a moment to settle.
+  if (Date.now() - s.since < config.statusSettleMs) return;
+  if (status === 'busy' && (s.state === 'permission' || s.state === 'question')) setState(s, 'working');
+  if (status === 'idle') endCompact(s);
 }
 
 // Background work, read from one line of the session transcript.
 //
 // Claude can start a shell command or a helper agent "in the background" and
 // finish its reply while that keeps running ("1 shell still running" in the
-// terminal). No hook reports this, so it is read from the transcript, where
-// Claude Code records three things (its internal format; if it changes, the
+// terminal). The Stop hook lists what is running at the end of each reply; the
+// transcript covers the rest (a task ending later, a reply you interrupted).
+// Claude Code records three things there (its internal format; if it changes, the
 // count simply stops showing):
 //
 //   started   the tool result of the command or agent carries the task's id:
@@ -126,6 +177,8 @@ function applyStatus(s, st) {
   if (st.transcript_path) s.transcript = st.transcript_path;
   if (st.session_id) s.session = st.session_id;
   if (st.model && st.model.display_name) s.model = st.model.display_name;
+  s.name = st.session_name || null;
+  s.effort = (st.effort && st.effort.level) || null; // absent when the model has no effort setting
   s.ctx = st.context_window ? st.context_window.remaining_percentage : null; // % of context left; null before first reply
   s.cost = st.cost ? st.cost.total_cost_usd : null;
   s.apiMs = (st.cost && st.cost.total_api_duration_ms) || 0;
@@ -170,6 +223,38 @@ function accountUsage(limitsList, nowMs) {
   return Object.entries(best)
     .map(([key, w]) => ({ key, left: 100 - w.used_percentage, resetsAt: w.resets_at * 1000 }))
     .sort((a, b) => a.resetsAt - b.resetsAt);
+}
+
+// The sessions running right now: Map of session id -> { rc, status }, where rc
+// is whether Remote Control is on and status is what the session is doing.
+//
+// Claude Code keeps one small file per running session, sessions/<pid>.json in
+// its own folder. Its `bridgeSessionId` is set within a second of Remote
+// Control connecting and becomes null when it disconnects. This is not a
+// documented format: if it changes, RC simply stops showing.
+//
+// Why not something else for Remote Control (all tried on a real session, 2026-12-24):
+//   - The transcript's "/remote-control is active" line is NOT written when a
+//     resumed session reconnects by itself, so the badge was missing for those.
+//   - CLAUDE_CODE_BRIDGE_SESSION_ID, the documented way, only reaches programs
+//     Claude Code starts (hooks, status line). None is started when Remote
+//     Control goes on or off, so an idle session would show the old state.
+function runningSessions() {
+  const dir = path.join(claudeDir, 'sessions');
+  let names = [];
+  try { names = fs.readdirSync(dir).filter(n => n.endsWith('.json')); } catch { /* no session has run yet */ }
+  const running = new Map();
+  for (const name of names) {
+    try {
+      const f = JSON.parse(fs.readFileSync(path.join(dir, name), 'utf8'));
+      // A Claude that was force-ended leaves its file behind, never updated again.
+      // Signal 0 stops nothing: it only checks that the process exists, and
+      // throws if it does not (which lands in the catch below).
+      process.kill(f.pid, 0);
+      running.set(f.sessionId, { rc: Boolean(f.bridgeSessionId), status: f.status });
+    } catch { /* process gone, or the file was caught mid-write: read again next time */ }
+  }
+  return running;
 }
 
 // Reads whatever was appended to a file since the last call and returns the
@@ -288,20 +373,21 @@ function startTracker({ runtimeDir, projects, onChange }) {
     // How many background shells and agents a project's Claude still has running.
     const running = s => {
       const kinds = Object.values(s.tasks);
-      return { shells: kinds.filter(k => k === 'shell').length, agents: kinds.filter(k => k === 'agent').length };
+      const count = kind => kinds.filter(k => k === kind).length;
+      return { shells: count('shell'), agents: count('agent'), others: count('other') };
     };
     const shown = s => {
       // Started but no session after a while = waiting on you at a startup prompt.
       if (s.state === 'starting' && now - s.since > config.startupPromptMs) return 'prompt';
       // The reply is finished, but work it started is still going: say so
-      // instead of "Done" / "Idle". A question or permission request still wins.
-      if ((s.state === 'done' || s.state === 'idle') && Object.keys(s.tasks).length) return 'background';
+      // instead of "Done" / "Idle". A question, permission request or error still wins.
+      if (['done', 'idle', 'interrupted'].includes(s.state) && Object.keys(s.tasks).length) return 'background';
       return s.state;
     };
     const snapshot = tracked.map(t => ({
-      name: t.name,
-      state: shown(t.s), bg: running(t.s),
-      since: t.s.since, model: t.s.model,
+      name: t.name, session: t.s.name,
+      state: shown(t.s), bg: running(t.s), error: t.s.error, wakeups: t.s.wakeups,
+      since: t.s.since, model: t.s.model, effort: t.s.effort,
       ctx: t.s.ctx, cost: t.s.cost, rc: t.s.rc,
       branch: t.s.branch, dirty: t.s.dirty, ahead: t.s.ahead, behind: t.s.behind, repos: t.s.repos,
     }));
@@ -316,7 +402,13 @@ function startTracker({ runtimeDir, projects, onChange }) {
   const pollReports = () => {
     for (const t of tracked) {
       for (const line of t.tailEvents(t.eventsFile)) {
-        try { applyEvent(t.s, JSON.parse(line)); } catch { /* skip a damaged line */ }
+        try {
+          const ev = JSON.parse(line);
+          // Stop carries the full list of running tasks. Catch up on the transcript
+          // first, or its older lines would be added on top of that list later.
+          if (ev.e === 'Stop') readTranscript(t);
+          applyEvent(t.s, ev);
+        } catch { /* skip a damaged line */ }
       }
       try {
         const m = fs.statSync(t.statusFile).mtimeMs;
@@ -329,31 +421,25 @@ function startTracker({ runtimeDir, projects, onChange }) {
     publish();
   };
 
-  // Remote Control: Claude Code writes a "bridge-session" line to the session
-  // transcript whenever RC turns on (with a remote session id) or off (empty
-  // id). The latest such line is the current state. This is Claude Code's
-  // internal format: if it changes, RC simply stops showing.
-  const pollRemoteControl = () => {
+  // Background work: new lines in one session's transcript (see applyTaskLine).
+  const readTranscript = t => {
+    if (!t.s.transcript) return;
+    // New (or resumed) session: read its transcript only from where it stood
+    // when the session started. Anything earlier is old history.
+    if (t.seqSeen !== t.s.sessionSeq) { t.seqSeen = t.s.sessionSeq; t.tailTranscript = makeTail(t.s.transcriptFrom); }
+    for (const line of t.tailTranscript(t.s.transcript)) applyTaskLine(t.s, line);
+  };
+  const pollTranscripts = () => {
+    tracked.forEach(readTranscript);
+    publish();
+  };
+
+  const pollSessions = () => {
+    const running = runningSessions();
     for (const t of tracked) {
-      if (!t.s.transcript) continue;
-      // New (or resumed) session: read its transcript only from where it stood
-      // when the session started. Anything earlier is old history; an old
-      // "Remote Control on" entry there made a resumed session wrongly show RC.
-      if (t.seqSeen !== t.s.sessionSeq) { t.seqSeen = t.s.sessionSeq; t.tailTranscript = makeTail(t.s.transcriptFrom); }
-      for (const line of t.tailTranscript(t.s.transcript)) {
-        applyTaskLine(t.s, line);
-        if (!line.includes('"bridge-session"') && !line.includes('"bridge_status"')) continue; // cheap skip for the many other lines
-        try {
-          const o = JSON.parse(line);
-          // ON: only the status entry Claude Code writes when Remote Control
-          // really connects ("/remote-control is active ..."). A bridge-session
-          // line with a remote id is NOT proof: on resume Claude Code re-writes
-          // the previous run's line as saved session details, with RC off.
-          if (o.type === 'system' && o.subtype === 'bridge_status') t.s.rc = /\bactive\b/i.test(String(o.content));
-          // OFF: disconnecting writes a bridge-session line with an empty id.
-          else if (o.type === 'bridge-session' && !o.bridgeSessionId) t.s.rc = false;
-        } catch {}
-      }
+      const r = running.get(t.s.session);
+      t.s.rc = Boolean(r && r.rc);
+      if (r) applySessionStatus(t.s, r.status);
     }
     publish();
   };
@@ -377,7 +463,8 @@ function startTracker({ runtimeDir, projects, onChange }) {
 
   const timers = [
     setInterval(pollReports, config.pollReportsMs),
-    setInterval(pollRemoteControl, config.pollRemoteControlMs),
+    setInterval(pollTranscripts, config.pollTranscriptsMs),
+    setInterval(pollSessions, config.pollSessionsMs),
     setInterval(pollGit, config.pollGitMs),
   ];
   pollGit();

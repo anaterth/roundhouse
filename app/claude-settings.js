@@ -18,8 +18,13 @@ const EVENTS = [
   { event: 'UserPromptSubmit' },                         // you sent a prompt       -> Working
   { event: 'PreToolUse', matcher: 'AskUserQuestion' },   // Claude asks a question  -> Has a question
   { event: 'PostToolUse', matcher: 'AskUserQuestion' },  // you answered            -> Working
-  { event: 'Notification' },                             // permission needed / idle
+  { event: 'PermissionRequest' },                        // Claude needs permission -> Needs permission (at once)
+  { event: 'Notification' },                             // permission needed (about 6 s late) / idle
   { event: 'Stop' },                                     // reply finished          -> Done
+  { event: 'StopFailure' },                              // reply ended by an error -> Stopped: ...
+  { event: 'Interrupt' },                                // you stopped the reply   -> Interrupted
+  { event: 'PreCompact' },                               // compacting begins       -> Compacting
+  { event: 'PostCompact' },                              // compacting is done      -> what it was before
   { event: 'SessionEnd' },                               // Claude exited           -> Not running
 ];
 

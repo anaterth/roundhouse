@@ -12,13 +12,33 @@ const STATES = {
   stopped:    ['⚫', 'Not running'],
   starting:   ['⚪', 'Starting…'],
   prompt:     ['🟠', 'Waiting at a startup prompt'], // e.g. folder trust, or a new MCP server to approve
+  interrupted: ['🟡', 'Interrupted'],  // you stopped the reply
+  compacting: ['🔵', 'Compacting'],
+  error:      ['❌', ''], // the reply ended with an error; the text comes from ERRORS
   background: ['🟣', ''], // reply finished, background work still running; the text is built by backgroundText
 };
 
-// { shells: 1, agents: 2 } -> "1 shell, 2 agents running"
+// Claude Code's error names in plain words. Any other name: "Stopped by an error".
+const ERRORS = {
+  rate_limit: 'usage limit', max_output_tokens: 'reply too long', model_not_found: 'model unavailable', server_error: 'server problem',
+  authentication_failed: 'sign-in problem', oauth_org_not_allowed: 'sign-in problem', cloud_credential_error: 'sign-in problem',
+  billing_error: 'billing problem', account_on_hold: 'account on hold',
+};
+
+// { shells: 1, agents: 2, others: 0 } -> "1 shell, 2 agents running"
 function backgroundText(bg) {
   const count = (n, word) => n ? [`${n} ${word}${n === 1 ? '' : 's'}`] : [];
-  return [...count(bg.shells, 'shell'), ...count(bg.agents, 'agent')].join(', ') + ' running';
+  return [...count(bg.shells, 'shell'), ...count(bg.agents, 'agent'), ...count(bg.others, 'other task')].join(', ') + ' running';
+}
+
+// What Claude is doing, in words.
+function stateText(p) {
+  if (p.state === 'background') return backgroundText(p.bg);
+  if (p.state === 'error') return ERRORS[p.error] ? `Stopped: ${ERRORS[p.error]}` : 'Stopped by an error';
+  const label = (STATES[p.state] || STATES.stopped)[1];
+  // Finished, but Claude has set itself a time to continue.
+  if (p.wakeups && (p.state === 'done' || p.state === 'idle')) return `${label} · ${p.wakeups} wake-up${p.wakeups === 1 ? '' : 's'} set`;
+  return label;
 }
 
 let projects = []; // latest status snapshot from the main process
@@ -113,21 +133,30 @@ function render() {
     l1.append(x);
 
     // Line 2: what Claude is doing, and for how long.
-    const [icon, label] = STATES[p.state] || STATES.stopped;
+    const [icon] = STATES[p.state] || STATES.stopped;
     const l2 = el('div', 'line');
-    l2.append(el('span', 'grow', `${icon} ${p.state === 'background' ? backgroundText(p.bg) : label}`));
+    l2.append(el('span', 'grow', `${icon} ${stateText(p)}`));
     if (p.state !== 'stopped') l2.append(el('span', 'elapsed', elapsed(p.since)));
 
-    // Line 3: model, context left, session cost. Each part appears once
+    // Line 3: model and its effort level, context left, session cost. Each part appears once
     // Claude Code has reported it (context is unknown before the first reply).
     const parts = [];
-    if (p.model) parts.push(p.model);
+    if (p.model) parts.push(p.effort ? `${p.model} ${p.effort}` : p.model); // e.g. "Opus 5.6 max"
     if (p.ctx !== null && p.ctx !== undefined) parts.push(`ctx ${Math.round(p.ctx)}%`);
     if (p.cost !== null && p.cost !== undefined) parts.push(`$${p.cost.toFixed(2)}`);
     const l3 = el('div', 'line detail');
     l3.append(el('span', 'grow', parts.join(' · ') || ' ')); // non-breaking space keeps the line's height when empty
 
-    box.append(l1, l2, l3);
+    box.append(l1);
+    // The session's name, unless it only repeats the project's.
+    if (p.session && p.session !== p.name && p.state !== 'stopped') {
+      const line = el('div', 'line detail');
+      const name = el('span', 'grow', p.session);
+      name.title = p.session; // long names are cut off: hover to read it all
+      line.append(name);
+      box.append(line);
+    }
+    box.append(l2, l3);
     // A folder of repos (not a repo itself): one extra line per repo inside it.
     for (const r of p.repos || []) {
       const line = el('div', 'line detail');

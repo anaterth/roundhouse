@@ -69,8 +69,10 @@ try {
       fs.writeFileSync(path.join(dir, `${id}.status.json`), JSON.stringify({
         at: Date.now(),
         session_id: data.session_id,
+        session_name: data.session_name,     // your own name for it, else the title Claude gave it; absent until there is one
         transcript_path: data.transcript_path,
         model: data.model,                   // { id, display_name }
+        effort: data.effort,                 // { level: 'low'...'max' }; absent if the model has no effort setting
         cost: data.cost,                     // { total_cost_usd, total_api_duration_ms, ... }
         context_window: data.context_window, // { remaining_percentage, ... }
         rate_limits: data.rate_limits,
@@ -83,7 +85,13 @@ try {
         at: Date.now(),
         session_id: data.session_id,
         transcript_path: data.transcript_path,
-        tool_name: data.tool_name,                 // PreToolUse / PostToolUse
+        source: data.source,                       // SessionStart: 'startup', 'resume', 'clear', 'compact', ...
+        tool_name: data.tool_name,                 // PreToolUse / PostToolUse / PermissionRequest
+        error: data.error,                         // StopFailure: the kind of error, e.g. 'rate_limit'
+        // Stop: what is still running, and how many wake-ups Claude has set for
+        // itself. Their commands and prompts are left out: not needed, and private.
+        background_tasks: data.background_tasks && data.background_tasks.map(({ id, type }) => ({ id, type })),
+        wakeups: data.session_crons && data.session_crons.length,
         notification_type: data.notification_type, // Notification
         message: data.message,                     // Notification
         model: data.model,                         // SessionStart

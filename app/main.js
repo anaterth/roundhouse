@@ -480,9 +480,12 @@ app.whenReady().then(async () => {
   // Closing the app stops every project's Claude. Conversations resume on the
   // next launch, but a reply being written right now would be cut off, so ask
   // first if any Claude is in the middle of working, or has background work running.
+  // Background work is counted by itself, because a project can show something
+  // more important (an error, a question) while its shells are still running.
+  const isBusy = p => p.state === 'working' || p.state === 'compacting' || p.bg.shells + p.bg.agents + p.bg.others > 0;
   let closeConfirmed = false;
   win.on('close', event => {
-    const busy = status.filter(p => p.state === 'working' || p.state === 'background').map(p => p.name);
+    const busy = status.filter(isBusy).map(p => p.name);
     if (closeConfirmed || !busy.length) return;
     event.preventDefault();
     dialog.showMessageBox(win, {
@@ -535,7 +538,7 @@ app.whenReady().then(async () => {
     failedChecks = answered ? 0 : failedChecks + 1;
     if (answered) asked = false;
     if (failedChecks >= config.serverFailedChecks && !restarting) {
-      const busy = status.filter(p => p.state === 'working' || p.state === 'background').map(p => p.name);
+      const busy = status.filter(isBusy).map(p => p.name);
       if (!busy.length) await restartServer();
       else if (!asked) {
         asked = true;

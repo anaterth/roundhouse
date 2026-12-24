@@ -22,10 +22,11 @@
   body { margin: 0; padding: 8px; background: var(--bg); color: var(--fg); font: 13px "Segoe UI", sans-serif; user-select: none; }
   h1 { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; margin: 4px 4px 8px; color: var(--muted); }
 
-  /* One entry per project: three lines that all start at the same left edge.
-       line 1  name ............ RC  branch*
-       line 2  state ........... elapsed
-       line 3  model · ctx N% · $cost                                        */
+  /* One entry per project: lines that all start at the same left edge.
+       name ............ RC  branch*
+       session name (if it has one of its own)
+       state ........... elapsed
+       model effort · ctx N% · $cost                                        */
   .project { padding: 8px 10px; margin-bottom: 6px; border: 1px solid var(--border); border-radius: 4px; cursor: pointer; }
   .project:hover { background: var(--hover); }
   .project.active { background: var(--selected); border-color: var(--accent); }

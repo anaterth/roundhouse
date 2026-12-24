@@ -16,7 +16,7 @@ Claude Code 2.1.336, Electron 45.6.1. The throwaway scripts and screenshots from
 | Ctrl+W, Ctrl+` reach VS Code instead of the app window | Works |
 | `claude --settings` adds app hooks and status line without touching global settings | Works |
 | Model available to the app | Yes, in status line data and session-start hook |
-| Remote Control on/off detectable, including mid-session | Yes, via session transcript |
+| Remote Control on/off detectable, including mid-session | Yes, via Claude Code's list of running sessions (see 21) |
 | Server refuses requests without the launch secret; unreachable from the network | Proven by `scripts/verify-security.js` (11 checks) |
 | Closing the app leaves no server or Claude running | Works |
 
@@ -61,6 +61,8 @@ range as separate windows, not clearly cheaper. Re-measure with real projects.
 | 18 | Every project view froze when VS Code updated itself while the app was open (2026-12-11, 2026-12-21). The updater force-ends every Code.exe after 30 s; `code serve-web` runs the server program (`code-tunnel.exe`) under a Code.exe that pipes its output, so the server's front end died too. Its helpers and the Claudes kept running, unreachable. On 12-21 the helpers had inherited the listening socket, so the port accepted connections and never answered | **Fixed**: the server program is started directly (no Code.exe), and the app checks every 10 s that the server answers; after 2 misses it restarts it (asking first if a Claude is working). `scripts/verify-server-restart.js` |
 | 19 | One project showed a white screen while the others worked (2026-12-23): Windows ran out of virtual memory and that page's process died. Its Claude kept running, but Electron leaves a crashed page blank | **Fixed**: a crashed page is reloaded after 3 s and reconnects to the same Claude. After more than 3 crashes in 10 minutes it shows a message with a Reload link instead. Repeated crashes can leave a spare empty terminal tab, which is safe to close. `scripts/verify-crash-reload.js` |
 | 20 | `verify-server-restart.js` was not isolated: Electron ignores the `APPDATA` variable, so the test app used the real app's browser profile, and quit if the real app was open | **Fixed**: test apps get their own profile with `--user-data-dir` |
+| 21 | The RC badge was missing on resumed sessions: Remote Control reconnects by itself on resume without writing the "is active" line the app waited for, and every session start (also after compacting) cleared the badge | **Fixed**: read from Claude Code's running-session files, which follow every on/off, checked against the documented `CLAUDE_CODE_BRIDGE_SESSION_ID`. `scripts/verify-remote-control.js` |
+| 22 | Compacting a conversation in the middle of a reply showed the project as Idle, because Claude Code reports a session start afterwards | **Fixed**: that session start is ignored and the project shows Compacting. Cancelling with Esc sends no event, so the running-session file's `status` is used for that. `scripts/verify-session-events.js` |
 | 8 | Server keeps closed sessions' terminals alive for 3 hours | Covered for now by stopping the server on app close; needs handling when "remove project" is built |
 | 9 | Two memory folders for one place (`...-Code` and `...-code`) from starting Claude with different capitalisation | Open: the project list must store one spelling. (Drive-letter case is not a problem; Claude Code normalises it.) |
 | 10 | VS Code asks "Do you trust this folder?" before it will open a terminal, so Claude waits for one click per project (remembered afterwards) | Open decision: keep the prompt (safer) or pre-trust folders you add |
@@ -134,5 +136,6 @@ Ordered by how much each could change the design.
 
 - VS Code web server behaviour and its extension registry format.
 - Claude Code hook events and status line data.
-- Claude Code's transcript format (`bridge-session` entries) for the Remote
-  Control indicator. If it changes, show "unknown" rather than a wrong value.
+- Claude Code's running-session files (`sessions/<pid>.json`, `bridgeSessionId`) for
+  the Remote Control badge. Not a documented format: if it changes, the badge stops showing.
+- Claude Code's transcript format, for background shells and agents.

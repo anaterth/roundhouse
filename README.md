@@ -24,17 +24,20 @@ Each sidebar entry shows what its Claude is doing:
 
 ```
 my-app          RC   main* ↑2      name, Remote Control on, git branch
+Fix the login page                 the session's name, if it has one
 🟠 Has a question       2m         state, and for how long
-Opus 5.5 · ctx 84% · $1.20         model, context left, session cost
+Opus 5.6 max · ctx 84% · $1.20     model and effort level, context left, session cost
 ```
 
 - `*` after the branch means uncommitted changes; `↑2` / `↓3` are commits ahead of / behind the remote.
 - If the project folder is not a git repo but contains repos, each one gets its own line.
-- States: Starting, Waiting at a startup prompt, Working, Has a question, Needs permission, Background work running, Done, Idle, Not running.
+- States: Starting, Waiting at a startup prompt, Working, Compacting, Has a question, Needs permission, Background work running, Done, Idle, Interrupted, Stopped by an error, Not running.
   "Waiting at a startup prompt" means Claude was started but is waiting on you before its session
   begins, for example to trust the folder or approve a new MCP server.
 - "Background work running" means the reply is finished but shells or agents Claude started are still going,
   e.g. `🟣 1 shell, 2 agents running`.
+- An error says what kind, e.g. `❌ Stopped: usage limit`.
+- `Done · 1 wake-up set` means Claude has scheduled itself to continue later.
 - Under the list, **Claude usage** shows how much of your plan's 5-hour and weekly limits is left and when each resets.
 - The project list takes its colours from the colour theme chosen in the app's VS Code
   (Ctrl+K Ctrl+T in any project view) and follows it when you change theme.
@@ -148,7 +151,8 @@ node scripts/verify-security.js                 # attacks a real server: 11 chec
 node scripts/verify-status.js <test-folder>     # real Claude run: hook events -> states
 node scripts/verify-resume.js <test-folder>     # real Claude runs: a resumed session recalls a word
 node scripts/verify-manual-claude.js            # a hand-typed `claude` in a project still reports
-node scripts/verify-remote-control.js           # RC badge on/off, including a resumed conversation
+node scripts/verify-session-events.js          # permission, error, interrupt, compacting, background list, session name
+node scripts/verify-remote-control.js           # RC badge on/off, including a resumed conversation; effort level
 node scripts/verify-startup-prompt.js           # Starting / Waiting at a startup prompt states
 node scripts/verify-replay.js                   # replays recordings of sessions where bugs were seen
 node scripts/verify-usage.js                    # the Claude usage block picks the right limits
