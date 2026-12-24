@@ -210,6 +210,44 @@ app.whenReady().then(async () => {
   // a restarted server has a new secret.
   const viewUrl = p => `${server.origin}/?tkn=${server.token}&folder=${encodeURIComponent('/' + p.path.replace(/\\/g, '/'))}`;
   const views = new Map();
+
+  // What a project view shows once reloading has stopped helping. A plain page
+  // held in its own address (data:), so it needs neither the server nor a file.
+  // Clicking its link is picked up in `will-navigate` below, where the app
+  // itself reloads the project. (An ordinary link straight to the project page
+  // does not work from here: tested, VS Code never comes up.)
+  const crashNotice = p => {
+    // Names and colours come from outside this file: keep them from being read as HTML.
+    const safe = text => String(text).replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
+    return 'data:text/html;charset=utf-8,' + encodeURIComponent(`<title>Page crashed</title>
+      <body style="font:15px system-ui;padding:40px;background:${safe(theme.bg || '#1e1e1e')};color:${safe(theme.fg || '#cccccc')}">
+      <h2>${safe(p.name)}: this page keeps crashing</h2>
+      <p>Its Claude runs separately and is not stopped by this. The usual cause is the PC running out of memory: close some programs, then reload.</p>
+      <p><a id="reload" style="color:inherit" href="${safe(server.origin)}">Reload</a></p>`);
+  };
+
+  // Bring a crashed project page back. Each page is its own process, so one
+  // can die alone (seen 2026-12-23: Windows ran out of virtual memory), and
+  // Electron then leaves its view white for good. The terminals and Claude live
+  // in the server, not in the page, so a reloaded page reconnects to them.
+  const reloadAfterCrash = (p, v) => {
+    const crashes = []; // times of this view's recent crashes
+    v.webContents.on('render-process-gone', (_e, d) => {
+      if (d.reason === 'clean-exit') return; // closed on purpose
+      const now = Date.now();
+      crashes.push(now);
+      while (now - crashes[0] > config.crashReloadWindowMs) crashes.shift();
+      const giveUp = crashes.length > config.crashReloadLimit;
+      setTimeout(() => {
+        // The project may have been removed, or the app closed, during the pause.
+        if (views.get(p.name) !== v || v.webContents.isDestroyed()) return;
+        log(`${p.name}: ${giveUp ? 'crashed too often, showing the reload message' : 'reloading the crashed page'}`);
+        // A failed load is already logged by `watch`; don't log it twice.
+        v.webContents.loadURL(giveUp ? crashNotice(p) : viewUrl(p)).catch(() => {});
+      }, config.crashReloadDelayMs);
+    });
+  };
+
   const addView = p => {
     const v = new WebContentsView({
       webPreferences: {
@@ -223,8 +261,14 @@ app.whenReady().then(async () => {
     const wc = v.webContents;
     wc.on('before-input-event', onKey);
     watch(wc, p.name);
+    reloadAfterCrash(p, v);
     // Lock the view to our server: if a page tries to go anywhere else, stop it.
-    wc.on('will-navigate', (e, url) => { if (!url.startsWith(server.origin)) e.preventDefault(); });
+    wc.on('will-navigate', (e, url) => {
+      if (wc.getURL().startsWith('data:')) { // the crash message's Reload link
+        e.preventDefault();
+        wc.loadURL(viewUrl(p)).catch(() => {}); // a failure is logged by `watch`
+      } else if (!url.startsWith(server.origin)) e.preventDefault();
+    });
     // Links that want a new window (docs, the claude.ai sign-in or Remote
     // Control links) open in your normal browser, never inside the app.
     wc.setWindowOpenHandler(({ url }) => {

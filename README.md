@@ -157,6 +157,7 @@ node scripts/verify-background-tasks.js         # background shells and agents a
 node scripts/verify-autostart-record.js         # a stale "Claude is running" record does not block a start
 node scripts/verify-parallel-views.js           # five views opened together all load
 node scripts/verify-server-restart.js           # the app survives its server dying (e.g. a VS Code update)
+node scripts/verify-crash-reload.js             # a crashed project page reloads and finds its Claude again
 powershell -File scripts/measure-memory.ps1     # memory: your VS Code windows vs. the app
 ```
 

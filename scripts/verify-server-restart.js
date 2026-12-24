@@ -29,6 +29,7 @@ const appDir = path.join(__dirname, '..', 'app');
 const { startServer, serverPids, probeStatus } = require('../app/server');
 const { projectId } = require('../app/ids');
 const config = require('../app/config');
+const { freePort, appPages } = require('./app-pages');
 
 let failed = 0;
 const check = (name, ok, detail = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? '  (' + detail + ')' : ''}`); if (!ok) failed++; };
@@ -89,22 +90,17 @@ async function partOne() {
 
 async function partTwo() {
   console.log('-- Part 2: the app restarts a server that stopped answering');
-  // Separate Windows data folders give the test app its own data folder,
-  // project list, browser profile and single-instance lock: your open app is
-  // never seen or touched. (paths.js builds the data folder from LOCALAPPDATA.)
+  // The test app gets its own data folder (paths.js builds it from
+  // LOCALAPPDATA) and its own browser profile, which also holds the "only one
+  // copy may run" lock, so your open app is never seen or touched. The profile
+  // needs --user-data-dir: Electron ignores the APPDATA variable, and without
+  // the switch the test app would find your app's lock and quit.
   const localAppData = path.join(testRoot, 'local');
-  const appData = path.join(testRoot, 'roaming');
+  const profile = path.join(testRoot, 'profile');
   const project = path.join(testRoot, 'project'); // empty folder: the one test project
-  for (const d of [localAppData, appData, project]) fs.mkdirSync(d, { recursive: true });
+  for (const d of [localAppData, profile, project]) fs.mkdirSync(d, { recursive: true });
   const runtimeDir = path.join(localAppData, path.basename(require('../app/paths').runtimeDir));
   fs.mkdirSync(runtimeDir, { recursive: true });
-  // VS Code opens no terminal (so starts no Claude) until you click "trust
-  // this folder" (docs/FINDINGS.md #10). Nobody clicks in a test, so turn the
-  // check off, in the TEST profile's user settings only. (Not the Machine
-  // settings file: the app rewrites that one at every launch.)
-  const userSettings = path.join(runtimeDir, 'server-data', 'data', 'User', 'settings.json');
-  fs.mkdirSync(path.dirname(userSettings), { recursive: true });
-  fs.writeFileSync(userSettings, JSON.stringify({ 'security.workspace.trust.enabled': false }));
   const projectList = path.join(testRoot, 'project-list.json');
   fs.writeFileSync(projectList, JSON.stringify([{ name: 'restart-test', path: project.replace(/\\/g, '/') }]));
   const record = path.join(runtimeDir, 'claude', `${projectId(project.replace(/\\/g, '/'))}.json`);
@@ -121,13 +117,15 @@ async function partTwo() {
   };
 
   const electron = require(path.join(appDir, 'node_modules', 'electron')); // path of electron.exe
-  const app = spawn(electron, [appDir], {
-    env: { ...process.env, LOCALAPPDATA: localAppData, APPDATA: appData, PROJECT_SHELL_CONFIG: projectList },
+  const debugPort = await freePort();
+  const { acceptTrust } = appPages(debugPort);
+  const app = spawn(electron, [`--user-data-dir=${profile}`, `--remote-debugging-port=${debugPort}`, appDir], {
+    env: { ...process.env, LOCALAPPDATA: localAppData, PROJECT_SHELL_CONFIG: projectList },
     stdio: 'ignore',
   });
   try {
     // Ready = the project view loaded and our extension started Claude in it.
-    const firstShell = await waitFor(claudeShell, config.serverStartTimeoutMs + 60000);
+    const firstShell = await waitFor(async () => { await acceptTrust().catch(() => {}); return claudeShell(); }, config.serverStartTimeoutMs + 60000);
     check('app started and Claude started in the project view', Boolean(firstShell));
     const oldFront = frontEnd();
     const port = Number(fs.readFileSync(path.join(runtimeDir, 'port'), 'utf8'));

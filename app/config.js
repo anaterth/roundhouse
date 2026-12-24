@@ -48,6 +48,14 @@ const DEFAULTS = {
   // one, so a single slow answer never restarts every project's Claude.
   serverCheckMs: 10000,
   serverFailedChecks: 2,
+
+  // When a project's page crashes it is reloaded after a short pause (a crash
+  // is often the PC running out of memory, which needs a moment to pass).
+  // More than `limit` crashes within the window means reloading isn't helping:
+  // stop, and show a message with a Reload link instead.
+  crashReloadDelayMs: 3000,
+  crashReloadLimit: 3,
+  crashReloadWindowMs: 600000, // 10 minutes
 };
 
 let overrides = {};
