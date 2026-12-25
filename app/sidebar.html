@@ -44,11 +44,21 @@
   .branch, .elapsed, .detail { color: var(--muted); font-size: 12px; opacity: .8; }
   .branch { max-width: 45%; overflow: hidden; text-overflow: ellipsis; }
   /* Hidden (but still taking its space, so nothing shifts) until the entry is hovered. */
-  .remove { visibility: hidden; color: var(--muted); padding: 0 3px; border-radius: 3px; }
-  .project:hover .remove { visibility: visible; }
+  .remove, .settings, .stop { visibility: hidden; color: var(--muted); padding: 0 3px; border-radius: 3px; }
+  .project:hover .remove, .project:hover .settings, .project:hover .stop { visibility: visible; }
+  .settings:hover, .stop:hover { background: var(--border); color: var(--fg); }
   .remove:hover { background: var(--danger); color: #fff; }
   #add { width: 100%; padding: 7px; background: none; color: var(--muted); border: 1px dashed var(--border); border-radius: 4px; font: inherit; cursor: pointer; }
   #add:hover { background: var(--hover); color: var(--fg); }
+  /* A project's settings form, over the list. */
+  dialog { box-sizing: border-box; width: calc(100% - 16px); padding: 12px; background: var(--bg); color: var(--fg); border: 1px solid var(--accent); border-radius: 4px; }
+  dialog::backdrop { background: rgba(0, 0, 0, .35); }
+  dialog label { display: flex; gap: 6px; align-items: center; margin: 8px 0; white-space: nowrap; }
+  dialog p { margin: 8px 0; color: var(--muted); font-size: 12px; }
+  dialog input[type=number] { width: 52px; }
+  dialog input[type=number], dialog select, dialog button { padding: 3px 6px; background: var(--bg); color: var(--fg); border: 1px solid var(--border); border-radius: 3px; font: inherit; }
+  dialog button:hover { background: var(--hover); }
+  dialog :disabled { opacity: .5; }
   /* Plan usage left, under the list. Empty (and so invisible) until a Claude has reported it. */
   #usage { margin: 14px 4px 0; }
 </style>
@@ -58,6 +68,17 @@
 <div id="list"></div>
 <button id="add">+ Add project</button>
 <div id="usage"></div>
+<dialog id="settings">
+  <form method="dialog">
+    <div class="name" id="settings-name"></div>
+    <label><input type="checkbox" id="always"> Always active</label>
+    <label>Stop after <input type="number" id="amount" min="1" max="999" step="1" required>
+      <select id="unit"><option>minutes</option><option>hours</option><option>days</option></select></label>
+    <p id="settings-help"></p>
+    <button value="save">Save</button>
+    <button value="cancel" formnovalidate>Cancel</button>
+  </form>
+</dialog>
 <script src="sidebar.js"></script>
 </body>
 </html>

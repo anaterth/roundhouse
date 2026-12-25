@@ -76,6 +76,15 @@ this folder?"; click **Trust Folder & Continue** once and Claude starts.
   (it is also the order Alt+` steps through) and is remembered.
 - **Remove:** hover a project and click **×**. This stops its Claude and closes
   its view. The project's folder and files are never touched.
+- **Always active, or only when needed:** hover a project and click **⚙**. With
+  **Always active** ticked (the default) it opens with the app and keeps running.
+  Without it, it opens when you click it and is stopped after the time you choose
+  (minutes, hours or days) without use, which gives its memory back: about 1 GB
+  per project. It counts as in use while it is on screen, while Claude is working,
+  asking you something or due to wake itself up, and while a program such as a dev
+  server runs in one of its terminals. Remote Control only works while it is running.
+- **Stop one now:** hover a project and click **■**. You are asked first if
+  something is still running in it. Click the project to start it again.
 - **Resume:** each project's previous conversation is resumed on launch: the one the app
   last saw, or else the most recent conversation in that folder (so a project you
   just added picks up where you left off). Use `/clear` in Claude for a fresh start.
@@ -94,7 +103,7 @@ Everything personal lives in the app's data folder,
 
 | File | What it is |
 |---|---|
-| `project-list.json` | Your projects: `[{ "name": "...", "path": "...", "remoteControl": false }]`. Set `remoteControl` to `true` to start that project with Remote Control on. Edit only while the app is closed. |
+| `project-list.json` | Your projects: `[{ "name": "...", "path": "...", "remoteControl": false, "alwaysActive": true, "stopAfter": { "amount": 2, "unit": "hours" } }]`. Set `remoteControl` to `true` to start that project with Remote Control on. Edit only while the app is closed. |
 | `settings.json` | Optional. Overrides for the defaults in `app/config.js` (sidebar width, switch key, command names, polling intervals), e.g. `{ "sidebarWidth": 320 }`. |
 | `sessions.json` | Each project's last conversation, for resume. |
 | everything else | The downloaded VS Code server, its settings and extensions, logs, the connection secret. |
@@ -123,6 +132,7 @@ can't see.
 | Window and project switching | `app/main.js` | Hosts the sidebar and one locked-down VS Code view per project |
 | Local VS Code server | `app/server.js` | Starts VS Code's web server securely; stops it on exit (`app/main.js` restarts it if it stops answering) |
 | Sidebar | `app/sidebar.*` | Project list with live status; reports clicks |
+| Stopping one project | `app/project-processes.js` | Finds and ends the terminals, Claude and extension process of a single project |
 | Status tracking | `app/status.js` | Turns Claude's reports, the transcript and git into each entry |
 | Claude reporting | `app/hooks/report.js`, `app/claude-settings.js` | Hooks and status line that app-started Claudes use to report in |
 | Claude launcher | `app/shim.js` | Puts a `claude` launcher first on the PATH of project terminals, so any Claude started there reports in |
@@ -151,7 +161,7 @@ node scripts/verify-security.js                 # attacks a real server: 11 chec
 node scripts/verify-status.js <test-folder>     # real Claude run: hook events -> states
 node scripts/verify-resume.js <test-folder>     # real Claude runs: a resumed session recalls a word
 node scripts/verify-manual-claude.js            # a hand-typed `claude` in a project still reports
-node scripts/verify-session-events.js          # permission, error, interrupt, compacting, background list, session name
+node scripts/verify-session-events.js           # permission, error, interrupt, compacting, background list, session name
 node scripts/verify-remote-control.js           # RC badge on/off, including a resumed conversation; effort level
 node scripts/verify-startup-prompt.js           # Starting / Waiting at a startup prompt states
 node scripts/verify-replay.js                   # replays recordings of sessions where bugs were seen
@@ -162,6 +172,7 @@ node scripts/verify-autostart-record.js         # a stale "Claude is running" re
 node scripts/verify-parallel-views.js           # five views opened together all load
 node scripts/verify-server-restart.js           # the app survives its server dying (e.g. a VS Code update)
 node scripts/verify-crash-reload.js             # a crashed project page reloads and finds its Claude again
+node scripts/verify-always-active.js            # a project opens on click, stops when unused or told to, and resumes
 powershell -File scripts/measure-memory.ps1     # memory: your VS Code windows vs. the app
 ```
 

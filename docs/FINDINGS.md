@@ -38,7 +38,24 @@ folders with no extensions, and its Claude sessions were fresh. Your windows
 hold real projects, your extensions and long-running sessions. Expect the
 app's per-project cost to rise toward your current per-window cost once real
 projects and extensions are loaded. The fair reading: the app is in the same
-range as separate windows, not clearly cheaper. Re-measure with real projects.
+range as separate windows, not clearly cheaper.
+
+**Re-measured with 10 real projects (2026-12-24): 12.3 GB**, of which Claude 2.1 GB.
+
+| Part | Memory |
+|---|---|
+| Project pages | 2.4 GB, about 240 MB each |
+| Claude | 2.1 GB, about 190 MB each plus their tools |
+| Pylance (Python extension, if installed) | 1.7 GB, about 430 MB in each of 4 projects |
+| PowerShell | 1.6 GB: 24 terminals, only 10 with a Claude (see problem 23) |
+| VS Code extension processes | 1.4 GB, one per project |
+| Graphics | 1.2 GB, shared |
+| File watchers, terminal host, other | 1.9 GB |
+
+So the way to use less is to have fewer projects open: see "Always active" in the
+README. Turning off the terminal's graphics acceleration made no clear difference.
+VS Code ends the terminals of a closed page after 3 hours, so a project's page can't
+be closed for long while its Claude keeps running.
 
 ## Problems found, and their status
 
@@ -63,6 +80,7 @@ range as separate windows, not clearly cheaper. Re-measure with real projects.
 | 20 | `verify-server-restart.js` was not isolated: Electron ignores the `APPDATA` variable, so the test app used the real app's browser profile, and quit if the real app was open | **Fixed**: test apps get their own profile with `--user-data-dir` |
 | 21 | The RC badge was missing on resumed sessions: Remote Control reconnects by itself on resume without writing the "is active" line the app waited for, and every session start (also after compacting) cleared the badge | **Fixed**: read from Claude Code's running-session files, which follow every on/off, checked against the documented `CLAUDE_CODE_BRIDGE_SESSION_ID`. `scripts/verify-remote-control.js` |
 | 22 | Compacting a conversation in the middle of a reply showed the project as Idle, because Claude Code reports a session start afterwards | **Fixed**: that session start is ignored and the project shows Compacting. Cancelling with Esc sends no event, so the running-session file's `status` is used for that. `scripts/verify-session-events.js` |
+| 23 | VS Code opened a blank PowerShell next to Claude's in most projects, about 80 MB each (2026-12-24: 24 terminals for 10 projects). It does so whenever the terminal panel is shown while there are no terminals yet: when a project is opened again with its panel showing, and on a first visit while it asks about trust | **Fixed**: the panel starts hidden if there are no terminals (`terminal.integrated.hideOnStartup`), and our extension shows it only once Claude's terminal exists. `scripts/verify-always-active.js` |
 | 8 | Server keeps closed sessions' terminals alive for 3 hours | Covered for now by stopping the server on app close; needs handling when "remove project" is built |
 | 9 | Two memory folders for one place (`...-Code` and `...-code`) from starting Claude with different capitalisation | Open: the project list must store one spelling. (Drive-letter case is not a problem; Claude Code normalises it.) |
 | 10 | VS Code asks "Do you trust this folder?" before it will open a terminal, so Claude waits for one click per project (remembered afterwards) | Open decision: keep the prompt (safer) or pre-trust folders you add |

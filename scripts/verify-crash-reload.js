@@ -139,6 +139,7 @@ const runtimeDir = path.join(localAppData, path.basename(require('../app/paths')
   } finally {
     // Ask the window to close (no /F), as you would; the app then stops its server.
     try { execFileSync('taskkill', ['/PID', String(app.pid)], { stdio: 'ignore' }); } catch {}
+    process.exitCode = failed ? 1 : 0; // also when a check above ended the test early
     await waitFor(() => !isAlive(app.pid), 30000);
     const left = serverPids(runtimeDir);
     check('nothing left running after the app closed', !isAlive(app.pid) && left.length === 0, left.join(' '));

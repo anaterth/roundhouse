@@ -37,6 +37,12 @@ const DEFAULTS = {
   pollGitMs: 15000,           // git branch / changes (runs `git status` per repo)
   pollThemeMs: 3000,          // VS Code colour theme, so the project list can match it
 
+  // A project that is not "always active" is stopped after this long without use,
+  // unless a time was chosen for that project. Unit: 'minutes', 'hours' or 'days'.
+  stopAfterAmount: 2,
+  stopAfterUnit: 'hours',
+  checkIdleMs: 30000,         // how often the app looks for projects to stop
+
   // How long after a change of state Claude Code's list of running sessions is
   // ignored for that project, because it may not have caught up yet.
   statusSettleMs: 1000,

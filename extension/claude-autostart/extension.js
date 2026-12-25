@@ -76,6 +76,21 @@ function sessionToResume(saved, claudeDir, folder) {
 
 const readJson = (file, fallback) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return fallback; } };
 
+// Keeps a record of the processes that belong to this project, so the app can
+// end them when it stops the project (see app/project-processes.js).
+function recordProcesses(file) {
+  const shells = new Map(); // terminal -> its shell's process id
+  const save = () => { try { fs.writeFileSync(file, JSON.stringify({ extHostPid: process.pid, shells: [...shells.values()] })); } catch { /* must never stop Claude from starting */ } };
+  const add = async term => {
+    const pid = await term.processId; // undefined if the shell failed to start
+    if (pid) { shells.set(term, pid); save(); }
+  };
+  vscode.window.terminals.forEach(add);
+  vscode.window.onDidOpenTerminal(add);
+  vscode.window.onDidCloseTerminal(term => { shells.delete(term); save(); });
+  save();
+}
+
 async function activate() {
   const folder = vscode.workspace.workspaceFolders && vscode.workspace.workspaceFolders[0];
   const runtime = process.env.PROJECT_SHELL_RUNTIME; // set by the app when it starts the server
@@ -95,8 +110,17 @@ async function activate() {
   // be started. (A fixed wait was tried in testing and failed 1 time in 2.)
   const dir = path.join(runtime, 'claude');
   fs.mkdirSync(dir, { recursive: true });
+  recordProcesses(path.join(dir, `${id}.view.json`));
   const record = path.join(dir, `${id}.json`);
-  if (alreadyRunning(readJson(record, null), map.launchId)) return;
+  const saved = readJson(record, null);
+  if (alreadyRunning(saved, map.launchId)) {
+    // The page was reloaded, e.g. after a crash. VS Code reconnects to Claude's
+    // terminal but can leave the terminal panel hidden, so bring it back.
+    const showClaude = async t => { if (await t.processId === saved.shellPid) t.show(true); }; // true: don't take the keyboard focus
+    vscode.window.terminals.forEach(showClaude);
+    vscode.window.onDidOpenTerminal(showClaude); // it may be reconnected a moment after this runs
+    return;
+  }
 
   const term = vscode.window.createTerminal({
     name: map.terminalName || 'Claude',
@@ -113,7 +137,6 @@ async function activate() {
   const session = sessionToResume(readJson(path.join(runtime, 'sessions.json'), {})[id], map.claudeDir, folder.uri.fsPath);
   const resume = session ? ` --resume ${session}` : '';
   term.sendText(`${claudeCommand}${rc}${resume}`);
-  term.show();
   // Tell the app Claude has been started. Claude reports nothing itself until
   // its session begins, and it may first stop at a prompt (folder trust, a new
   // MCP server to approve); this lets the sidebar say so instead of "Not running".
@@ -122,7 +145,12 @@ async function activate() {
     fs.mkdirSync(events, { recursive: true });
     fs.appendFileSync(path.join(events, `${id}.events.jsonl`), JSON.stringify({ e: 'Launch', at: Date.now() }) + '\n');
   } catch { /* reporting must never stop Claude from starting */ }
-  fs.writeFileSync(record, JSON.stringify({ shellPid: await term.processId, launchId: map.launchId, folder: folder.uri.fsPath }));
+  const shellPid = await term.processId;
+  // Shown only now that its shell runs. VS Code opens a blank terminal of its
+  // own when the terminal panel appears while there are none yet, which is the
+  // case while it is still asking whether you trust the folder.
+  term.show();
+  fs.writeFileSync(record, JSON.stringify({ shellPid, launchId: map.launchId, folder: folder.uri.fsPath }));
 }
 
 module.exports = { activate, sessionToResume, alreadyRunning };

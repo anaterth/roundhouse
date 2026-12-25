@@ -6,13 +6,13 @@
 const { app, BaseWindow, WebContentsView, Menu, ipcMain, session, shell, dialog } = require('electron');
 const fs = require('fs');
 const path = require('path');
-const { execFileSync } = require('child_process');
 const { startServer, probeStatus } = require('./server');
 const { runtimeDir, claudeDir } = require('./paths');
 const { writeClaudeSettings } = require('./claude-settings');
 const { writeClaudeShim } = require('./shim');
 const { startTracker } = require('./status');
 const { projectId } = require('./ids');
+const { projectProcesses, endProcesses } = require('./project-processes');
 const config = require('./config');
 
 // Your project list: [{ "name": "...", "path": "..." }]. It is your data, so it
@@ -30,6 +30,17 @@ function loadProjects() {
   try { return JSON.parse(fs.readFileSync(CONFIG, 'utf8')); } catch { return []; }
 }
 const projects = loadProjects();
+const saveProjects = () => fs.writeFileSync(CONFIG, JSON.stringify(projects, null, 2)); // remembered for next launch
+
+// Each project is one of two kinds:
+//   always active (the default)  opened with the app, and never stopped by it;
+//   not always active            opened when you click it, and stopped after a
+//                                while without use, to give its memory back.
+// Stored in the project list as `alwaysActive: false` and
+// `stopAfter: { amount: 2, unit: 'hours' }`.
+const UNIT_MS = { minutes: 60e3, hours: 3600e3, days: 86400e3 };
+const isAlwaysActive = p => p.alwaysActive !== false; // lists made before this existed don't have it
+const stopAfter = p => p.stopAfter || { amount: config.stopAfterAmount, unit: config.stopAfterUnit };
 
 // No application menu => no app-level shortcuts (Ctrl+W, Ctrl+Tab, ...), so
 // those keys reach the VS Code view that has focus. Verified in testing.
@@ -102,6 +113,9 @@ function writeMachineSettings() {
     // server is also started with --disable-telemetry; extensions such as
     // Python were still trying, and filling the logs with failed attempts.)
     'telemetry.telemetryLevel': 'off',
+    // A project opened with its terminal panel showing made VS Code open a blank
+    // terminal of its own, next to the one Claude is started in: about 80 MB each.
+    'terminal.integrated.hideOnStartup': 'whenEmpty',
   }, null, 2));
 }
 
@@ -196,8 +210,9 @@ app.whenReady().then(async () => {
   const onKey = (event, input) => {
     if (input.type !== 'keyDown' || input.code !== config.switchKey || !input.alt || input.control || input.meta) return;
     event.preventDefault(); // don't also type a backtick into the terminal
-    if (!projects.length) return;
-    const names = projects.map(p => p.name);
+    // Only open projects: stepping through the list must not start the others.
+    const names = projects.map(p => p.name).filter(n => views.has(n));
+    if (!names.length) return;
     const step = input.shift ? -1 : 1;
     // "+ names.length" keeps the result positive when stepping back from the first project.
     show(names[(names.indexOf(active) + step + names.length) % names.length]);
@@ -280,7 +295,7 @@ app.whenReady().then(async () => {
     win.contentView.addChildView(v);
     views.set(p.name, v);
   };
-  projects.forEach(addView);
+  projects.filter(isAlwaysActive).forEach(addView);
 
   const layout = () => {
     const { width, height } = win.getContentBounds();
@@ -299,9 +314,14 @@ app.whenReady().then(async () => {
   const started = new Set();
 
   // Switching only changes which view is visible; nothing is unloaded.
+  // A project that isn't open yet is opened first, which starts its Claude.
   let active = null;
+  const lastShown = new Map(); // project name -> when it was last on screen; see stopIdle
   const show = name => {
-    if (!views.has(name)) return;
+    const project = projects.find(p => p.name === name);
+    if (!project) return;
+    if (!views.has(name)) { addView(project); layout(); sendStatus(); }
+    if (active) lastShown.set(active, Date.now());
     active = name;
     for (const [n, v] of views) v.setVisible(n === name || !started.has(n));
     // Adding a view that is already there moves it to the top of the stack,
@@ -315,12 +335,19 @@ app.whenReady().then(async () => {
   // The newest snapshot is kept so the sidebar can ask for it when it loads.
   let status = [];
   let usage = []; // plan usage left, for the whole account (see accountUsage in status.js)
+  const stopping = new Set(); // projects being stopped with their stop button; see `stop-project`
+  // The tracker's snapshot plus what only this file knows about each project.
+  const sidebarStatus = () => status.map(s => {
+    const p = projects.find(q => q.name === s.name);
+    return { ...s, open: views.has(s.name), stopping: stopping.has(s.name), alwaysActive: isAlwaysActive(p), stopAfter: stopAfter(p) };
+  });
+  const sendStatus = () => sidebar.webContents.send('status', sidebarStatus(), usage);
   const tracker = startTracker({
     runtimeDir, projects,
     onChange: (snapshot, newUsage) => {
       status = snapshot;
       usage = newUsage;
-      sidebar.webContents.send('status', snapshot, usage);
+      sendStatus();
       // First report from a project's Claude: it no longer needs to stay drawn.
       for (const p of snapshot) {
         if (p.state === 'stopped' || started.has(p.name)) continue;
@@ -376,7 +403,7 @@ app.whenReady().then(async () => {
   };
   setInterval(readTheme, config.pollThemeMs);
 
-  ipcMain.handle('projects', () => ({ status, usage, active, theme }));
+  ipcMain.handle('projects', () => ({ status: sidebarStatus(), usage, active, theme }));
   ipcMain.on('switch', (_e, name) => show(name));
 
   // A project was dragged to a new place in the sidebar. The order is only
@@ -388,15 +415,128 @@ app.whenReady().then(async () => {
     const current = projects.map(p => p.name);
     if (!Array.isArray(names) || names.length !== current.length || !current.every(n => names.includes(n))) return;
     projects.sort((a, b) => names.indexOf(a.name) - names.indexOf(b.name));
-    fs.writeFileSync(CONFIG, JSON.stringify(projects, null, 2)); // remembered for next launch
+    saveProjects();
     tracker.reorder(names); // sends the sidebar its list in the new order
+  });
+
+  // Close a project's page and end everything it started: Claude, its other
+  // terminals and its extension process. Files and the conversation are kept.
+  // `procs` comes from projectProcesses.
+  const closeProject = (p, procs) => {
+    const view = views.get(p.name);
+    views.delete(p.name); // first, so nothing tries to use or reload it from here on
+    started.delete(p.name);
+    if (view) {
+      win.contentView.removeChildView(view);
+      view.webContents.close();
+    }
+    endProcesses([...procs.shells, procs.extHost].filter(Boolean));
+    // Our own record files, not project files. Without them our extension
+    // starts a new Claude the next time the project is opened.
+    for (const ext of ['json', 'view.json']) fs.rmSync(path.join(runtimeDir, 'claude', `${projectId(p.path)}.${ext}`), { force: true });
+    tracker.stopped(p.name);
+  };
+
+  // The project on screen was closed; `i` is its place in the list. Show the
+  // nearest one that is open, rather than starting another.
+  const showNeighbour = i => {
+    active = null;
+    const next = [...projects.slice(i), ...projects.slice(0, i).reverse()].find(p => views.has(p.name));
+    if (next) show(next.name);
+    else sidebar.webContents.send('active', null);
+  };
+
+  // Did you leave a program (a dev server, say) running in one of the project's
+  // terminals? Claude's own terminal always has a program in it, Claude, so
+  // that one only counts once Claude itself has ended.
+  const programRunning = (p, procs) => {
+    const claudeRuns = status.find(q => q.name === p.name)?.state !== 'stopped';
+    return procs.busyShells.some(pid => !(claudeRuns && pid === procs.claudeShell));
+  };
+
+  // Is nothing going on in this project, and has that been so for long enough?
+  // Claude working, asking you something, running background work or due to wake
+  // itself up all count as in use, and so does being on screen.
+  const isIdle = p => {
+    const s = status.find(q => q.name === p.name);
+    if (isAlwaysActive(p) || !views.has(p.name) || p.name === active || !s) return false;
+    if (!['done', 'idle', 'interrupted', 'error', 'stopped'].includes(s.state) || isBusy(s) || s.wakeups) return false;
+    const { amount, unit } = stopAfter(p);
+    return Date.now() - Math.max(s.since, lastShown.get(p.name) || 0) >= amount * UNIT_MS[unit];
+  };
+  const stopIdle = async () => {
+    for (const p of projects.filter(isIdle)) {
+      try {
+        const procs = await projectProcesses(runtimeDir, projectId(p.path));
+        if (programRunning(p, procs)) continue; // counts as in use
+        // Looking took a moment: you may have opened the project meanwhile.
+        if (restarting || !projects.includes(p) || !isIdle(p)) continue;
+        log(`${p.name}: not used for ${stopAfter(p).amount} ${stopAfter(p).unit}, stopping it`);
+        closeProject(p, procs);
+      } catch (e) { log(`${p.name}: could not check or stop it: ${e && e.message || e}`); } // tried again at the next check
+    }
+    setTimeout(stopIdle, config.checkIdleMs); // after this check has finished, so checks never pile up
+  };
+  setTimeout(stopIdle, config.checkIdleMs);
+
+  // The stop button of a project. Works for an always-active one too: it then
+  // stays stopped until you click it or start the app again.
+  ipcMain.on('stop-project', async (_e, name) => {
+    const p = projects.find(q => q.name === name);
+    if (!p || !views.has(name) || stopping.has(name)) return;
+    stopping.add(name); // shown in the sidebar: looking up the processes takes a moment
+    sendStatus();
+    try {
+      let procs = await projectProcesses(runtimeDir, projectId(p.path));
+      const s = status.find(q => q.name === name);
+      const lost = [];
+      if (isBusy(s) || ['question', 'permission'].includes(s.state)) lost.push('Claude is in the middle of something, which will be cut off.');
+      if (s.wakeups) lost.push('Claude has set itself a wake-up, which will not happen.');
+      if (programRunning(p, procs)) lost.push('A program is running in one of its terminals and will be ended.');
+      if (lost.length) {
+        const answer = await dialog.showMessageBox(win, {
+          type: 'warning', buttons: ['Keep running', 'Stop anyway'], defaultId: 0, cancelId: 0,
+          message: `Stop "${name}"?`,
+          detail: `${lost.join('\n')}\n\nThe conversation is kept and resumes when you open the project again.`,
+        });
+        if (answer.response === 0) return;
+        procs = await projectProcesses(runtimeDir, projectId(p.path)); // it may have changed while you were deciding
+      }
+      if (restarting || !projects.includes(p) || !views.has(name)) return; // restarted, removed or stopped meanwhile
+      log(`${name}: stopped with its stop button`);
+      closeProject(p, procs);
+      if (active === name) showNeighbour(projects.indexOf(p));
+    } catch (e) {
+      log(`${name}: could not stop it: ${e && e.message || e}`);
+    } finally {
+      stopping.delete(name);
+      sendStatus();
+    }
+  });
+
+  // The settings form of one project was saved.
+  ipcMain.on('project-settings', (_e, name, wanted) => {
+    const p = projects.find(q => q.name === name);
+    const { alwaysActive, amount, unit } = wanted || {};
+    if (!p || typeof alwaysActive !== 'boolean' || !Number.isFinite(amount) || amount <= 0 || !Object.hasOwn(UNIT_MS, unit)) return;
+    p.alwaysActive = alwaysActive;
+    p.stopAfter = { amount, unit };
+    saveProjects();
+    // "Always active" starts now, not at the next launch. Opened behind the
+    // project on screen: a new view lands on top, so put that one back.
+    if (alwaysActive && !views.has(name)) {
+      addView(p);
+      layout();
+      if (views.has(active)) win.contentView.addChildView(views.get(active));
+    }
+    sendStatus();
   });
 
   // "x" on a project: take it out of the app. Stops its Claude and closes its
   // view. The project's folder and files are never touched.
   ipcMain.on('remove-project', async (_e, name) => {
-    const i = projects.findIndex(p => p.name === name);
-    if (i < 0) return;
+    const project = projects.find(p => p.name === name);
+    if (!project) return;
     const answer = await dialog.showMessageBox(win, {
       type: 'question', buttons: ['Cancel', 'Remove'], defaultId: 0, cancelId: 0,
       message: `Remove "${name}" from Roundhouse?`,
@@ -404,33 +544,16 @@ app.whenReady().then(async () => {
     });
     if (answer.response === 0) return;
 
-    // Stop the project's Claude. Closing the view alone is not enough: the
-    // VS Code server keeps a closed view's terminals running for up to 3
-    // hours. Our extension recorded the terminal's process id; /T also stops
-    // everything started inside it (Claude and its tools).
-    const record = path.join(runtimeDir, 'claude', `${projectId(projects[i].path)}.json`);
-    try {
-      const { shellPid } = JSON.parse(fs.readFileSync(record, 'utf8'));
-      execFileSync('taskkill', ['/PID', String(shellPid), '/T', '/F'], { stdio: 'ignore' });
-    } catch { /* no record, or already stopped */ }
-    fs.rmSync(record, { force: true }); // our own record file, not a project file
-
-    const view = views.get(name);
-    win.contentView.removeChildView(view);
-    view.webContents.close();
-    views.delete(name);
-    started.delete(name);
+    const procs = await projectProcesses(runtimeDir, projectId(project.path));
+    const i = projects.indexOf(project); // only now: the list may have changed during the waits above
+    if (i < 0) return;
+    closeProject(project, procs);
+    tracker.remove(name); // before the list changes: the sidebar looks up every tracked project in it
     projects.splice(i, 1);
-    fs.writeFileSync(CONFIG, JSON.stringify(projects, null, 2));
+    saveProjects();
     writeProjectMap();
-    tracker.remove(name);
 
-    // If the removed project was on screen, show a neighbour instead.
-    if (active === name) {
-      active = null;
-      if (projects.length) show(projects[Math.min(i, projects.length - 1)].name);
-      else sidebar.webContents.send('active', null);
-    }
+    if (active === name) showNeighbour(i);
   });
 
   // "+ Add project": pick a folder, save it to the project list, open it as a
@@ -463,19 +586,21 @@ app.whenReady().then(async () => {
     // Name = the folder's own name; if that is taken, include its parent
     // folder (e.g. "python/legibl") so every entry stays distinct.
     let name = path.basename(dir);
-    if (views.has(name)) name = `${path.basename(path.dirname(dir))}/${name}`;
-    if (views.has(name)) return dialog.showMessageBox(win, { type: 'error', message: `A project named "${name}" already exists.` });
+    const taken = n => projects.some(p => p.name === n);
+    if (taken(name)) name = `${path.basename(path.dirname(dir))}/${name}`;
+    if (taken(name)) return dialog.showMessageBox(win, { type: 'error', message: `A project named "${name}" already exists.` });
 
     const project = { name, path: dir };
     projects.push(project);
-    fs.writeFileSync(CONFIG, JSON.stringify(projects, null, 2)); // remembered for next launch
+    saveProjects();
     writeProjectMap(); // before the view loads: the extension reads it on start
     addView(project);
     layout();
     tracker.add(project);
     show(name);
   });
-  if (projects.length) show(projects[0].name);
+  // Show the first project that is open anyway, rather than starting another one.
+  if (projects.length) show((projects.find(isAlwaysActive) || projects[0]).name);
 
   // Closing the app stops every project's Claude. Conversations resume on the
   // next launch, but a reply being written right now would be cut off, so ask
@@ -521,7 +646,7 @@ app.whenReady().then(async () => {
       // views that are drawn, so draw them all until each reports in (see `started`).
       started.clear();
       tracker.reset(); // the stopped Claudes never said they ended; show them as not running
-      for (const p of projects) views.get(p.name).webContents.loadURL(viewUrl(p));
+      for (const p of projects) if (views.has(p.name)) views.get(p.name).webContents.loadURL(viewUrl(p));
       if (active) show(active);
       failedChecks = 0;
       asked = false;

@@ -35,6 +35,8 @@ function backgroundText(bg) {
 function stateText(p) {
   if (p.state === 'background') return backgroundText(p.bg);
   if (p.state === 'error') return ERRORS[p.error] ? `Stopped: ${ERRORS[p.error]}` : 'Stopped by an error';
+  if (p.stopping) return 'Stopping…';
+  if (!p.open) return 'Not running · click to open';
   const label = (STATES[p.state] || STATES.stopped)[1];
   // Finished, but Claude has set itself a time to continue.
   if (p.wakeups && (p.state === 'done' || p.state === 'idle')) return `${label} · ${p.wakeups} wake-up${p.wakeups === 1 ? '' : 's'} set`;
@@ -123,7 +125,17 @@ function render() {
     l1.append(el('span', 'name grow', p.name));
     if (p.rc) l1.append(el('span', 'rc', 'RC'));
     if (p.branch) l1.append(el('span', 'branch', gitText(p)));
-    // Remove button: only visible while the mouse is over the entry (see CSS).
+    // Stop, settings and remove buttons: only visible while the mouse is over the entry (see CSS).
+    if (p.open) {
+      const stop = el('span', 'stop', '■');
+      stop.title = `Stop ${p.name} and free its memory (the conversation resumes when you click the project again)`;
+      stop.addEventListener('click', e => { e.stopPropagation(); window.shell.stopProject(p.name); });
+      l1.append(stop);
+    }
+    const gear = el('span', 'settings', '⚙');
+    gear.title = `Settings for ${p.name}`;
+    gear.addEventListener('click', e => { e.stopPropagation(); openSettings(p); });
+    l1.append(gear);
     const x = el('span', 'remove', '×');
     x.title = `Remove ${p.name} from the app (the folder is not touched)`;
     x.addEventListener('click', e => {
@@ -166,6 +178,41 @@ function render() {
     return box;
   }));
 }
+
+// --- One project's settings: always active, or stopped after a time without use. ---
+// A dialog, not part of the entry: the list is rebuilt every second, which
+// would take the cursor out of the number box while you type.
+const byId = id => document.getElementById(id);
+const settings = byId('settings');
+let settingsFor = null; // the project the form is open for
+
+function showSettingsHelp() {
+  const always = byId('always').checked;
+  byId('amount').disabled = byId('unit').disabled = always;
+  byId('settings-help').textContent = always
+    ? 'Opens with Roundhouse and keeps running.'
+    : 'Opens when you click it. Stops after this long off screen with nothing running. Your conversation resumes next time. Remote Control works only while it is running.';
+}
+
+function openSettings(p) {
+  settingsFor = p;
+  byId('settings-name').textContent = p.name;
+  byId('always').checked = p.alwaysActive;
+  byId('amount').value = p.stopAfter.amount;
+  byId('unit').value = p.stopAfter.unit;
+  showSettingsHelp();
+  settings.returnValue = ''; // Esc leaves this as it was, and must not count as a second Save
+  settings.showModal();
+}
+byId('always').addEventListener('change', showSettingsHelp);
+settings.addEventListener('close', () => {
+  if (settings.returnValue !== 'save') return;
+  window.shell.saveSettings(settingsFor.name, {
+    alwaysActive: byId('always').checked,
+    amount: Number(byId('amount').value) || settingsFor.stopAfter.amount, // the box may be empty while "Always active" is ticked
+    unit: byId('unit').value,
+  });
+});
 
 // Names for the usage windows Claude Code reports. A window not listed here
 // (a new kind of limit) is shown under its own name, e.g. "seven day opus".

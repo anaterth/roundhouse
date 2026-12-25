@@ -103,6 +103,5 @@ The app's status line command passes the data to the app, then runs your own
 - One usage meter for the shared 5-hour and weekly limits; per-project cost.
 - Groups of projects, pinning, filter box.
 - Scan the `code` folder to suggest projects.
-- Load a project only when first clicked; sleep idle ones (memory).
 - Approve a permission request from the sidebar; send one prompt to several projects.
 - RC link / QR button per project.

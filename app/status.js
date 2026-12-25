@@ -469,6 +469,18 @@ function startTracker({ runtimeDir, projects, onChange }) {
   ];
   pollGit();
   publish();
+  // Forget a Claude the app has just stopped. A force-stopped Claude never
+  // reports that it ended. Read only reports written from now on: the events
+  // file is read from its current end, so the old Claude's lines are not replayed.
+  // Git details and plan usage are not about that Claude, so they are kept.
+  const forget = t => {
+    const sizeNow = f => { try { return fs.statSync(f).size; } catch { return 0; } }; // 0 = not created yet
+    const { branch, dirty, ahead, behind, repos, limits } = t.s;
+    t.s = { ...fresh(), branch, dirty, ahead, behind, repos, limits };
+    t.tailEvents = makeTail(sizeNow(t.eventsFile));
+    t.seqSeen = 0;
+  };
+
   return {
     // Start tracking a project added while the app is running.
     add: p => { tracked.push(track(p)); pollGit(); publish(); },
@@ -477,16 +489,9 @@ function startTracker({ runtimeDir, projects, onChange }) {
     // Stop tracking a removed project. Its saved conversation is kept, so
     // adding the folder again later resumes where it left off.
     remove: name => { const i = tracked.findIndex(t => t.name === name); if (i >= 0) tracked.splice(i, 1); publish(); },
-    // The app has just stopped every Claude (server restart). A force-stopped
-    // Claude never reports that it ended, so forget them all here, and read
-    // only reports written from now on: each events file is read from its
-    // current end, so the old Claude's lines are not replayed.
-    reset: () => {
-      const sizeNow = f => { try { return fs.statSync(f).size; } catch { return 0; } }; // 0 = not created yet
-      for (const t of tracked) { t.s = fresh(); t.tailEvents = makeTail(sizeNow(t.eventsFile)); t.seqSeen = 0; }
-      pollGit(); // fresh() also cleared the git details
-      publish();
-    },
+    // The app has just stopped one project's Claude, or (server restart) all of them.
+    stopped: name => { tracked.filter(t => t.name === name).forEach(forget); publish(); },
+    reset: () => { tracked.forEach(forget); publish(); },
     stop: () => timers.forEach(clearInterval),
   };
 }
